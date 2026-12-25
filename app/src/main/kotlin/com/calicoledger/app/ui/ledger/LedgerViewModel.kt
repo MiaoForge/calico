@@ -1,0 +1,381 @@
+package com.calicoledger.app.ui.ledger
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.calicoledger.app.data.CaptureIngestionManager
+import com.calicoledger.app.data.PendingCapturePreview
+import com.calicoledger.app.data.SimulationScenario
+import com.calicoledger.app.data.UserPreferences
+import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.core.database.entity.CaptureLogEntity
+import com.calicoledger.core.database.entity.CaptureLogStatus
+import com.calicoledger.core.database.repository.LedgerRepository
+import com.calicoledger.core.model.CaptureSource
+import com.calicoledger.core.model.CurrencyCode
+import com.calicoledger.core.model.CurrencyConverter
+import com.calicoledger.core.model.MoneyAmount
+import com.calicoledger.core.model.Transaction
+import com.calicoledger.core.model.TransactionCategory
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.UUID
+import javax.inject.Inject
+
+private data class LocalModalState(
+    val selectedFilter: LedgerFilter = LedgerFilter.ALL,
+    val selectedDetailTransaction: Transaction? = null,
+    val showManualAddSheet: Boolean = false,
+    val whisperIndex: Int = 0,
+    val isSimulating: Boolean = false,
+    val manualPendingPreview: PendingCapturePreview? = null,
+)
+
+@HiltViewModel
+class LedgerViewModel @Inject constructor(
+    private val ledgerRepository: LedgerRepository,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val ingestionManager: CaptureIngestionManager,
+) : ViewModel() {
+
+    private val localState = MutableStateFlow(LocalModalState())
+    private var scenarioIndex = 0
+
+    val uiState: StateFlow<LedgerUiState> = combine(
+        ledgerRepository.observeConfirmedTransactions(),
+        ledgerRepository.observePendingTransactions(),
+        ledgerRepository.observeCurrencyRates(),
+        preferencesRepository.preferences,
+        combine(ingestionManager.latestPendingPreview, localState) { busPreview, local -> busPreview to local },
+    ) { confirmed, pending, rates, prefs, previewAndLocal ->
+        buildUiState(
+            confirmed = confirmed,
+            pending = pending,
+            converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency),
+            prefs = prefs,
+            busPreview = previewAndLocal.first,
+            local = previewAndLocal.second,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = LedgerUiState(),
+    )
+
+    private fun buildUiState(
+        confirmed: List<Transaction>,
+        pending: List<Transaction>,
+        converter: CurrencyConverter,
+        prefs: UserPreferences,
+        busPreview: PendingCapturePreview?,
+        local: LocalModalState,
+    ): LedgerUiState {
+        val hero = LedgerSummaryCalculator.calculateHeroState(
+            confirmedTransactions = confirmed,
+            primaryCurrency = prefs.primaryCurrency,
+            secondaryCurrency = prefs.secondaryCurrency,
+            monthlyBudgetMinor = prefs.monthlyBudgetMinor,
+            converter = converter,
+            nowEpochMs = System.currentTimeMillis(),
+        )
+        val filtered = LedgerSummaryCalculator.filterTransactions(
+            transactions = confirmed,
+            filter = local.selectedFilter,
+            primaryCurrency = prefs.primaryCurrency,
+        )
+        val filteredExpenseTotal = filtered.filter { it.isExpense }.fold(0L) { acc, txn ->
+            val value = if (txn.primaryCurrency == prefs.primaryCurrency) {
+                txn.primaryAmountMinor
+            } else {
+                converter.convert(txn.originalAmount, prefs.primaryCurrency)?.primaryAmount?.minorUnits
+                    ?: txn.primaryAmountMinor
+            }
+            Math.addExact(acc, value)
+        }
+
+        val activePreview = local.manualPendingPreview ?: busPreview
+        val syncedDetail = local.selectedDetailTransaction?.let { selected ->
+            confirmed.firstOrNull { it.id == selected.id }
+        }
+
+        return LedgerUiState(
+            monthLabel = hero.monthLabel,
+            primaryCurrency = prefs.primaryCurrency,
+            secondaryCurrency = prefs.secondaryCurrency,
+            monthlyBudgetMinor = prefs.monthlyBudgetMinor,
+            totalExpenseMinor = hero.totalExpenseMinor,
+            secondaryTotalDisplay = hero.secondaryTotalDisplay,
+            fxHintText = hero.fxHintText,
+            budgetLeftMinor = hero.budgetLeftMinor,
+            budgetProgress = hero.budgetProgress,
+            dailyAvgMinor = hero.dailyAvgMinor,
+            selectedFilter = local.selectedFilter,
+            filteredTransactions = filtered,
+            filteredExpenseTotalMinor = filteredExpenseTotal,
+            pendingTransactions = pending,
+            activePendingPreview = activePreview,
+            selectedDetailTransaction = syncedDetail,
+            showManualAddSheet = local.showManualAddSheet,
+            currencyConverter = converter,
+            whisperIndex = local.whisperIndex,
+            isSimulating = local.isSimulating,
+        )
+    }
+
+    fun selectFilter(filter: LedgerFilter) {
+        localState.update { it.copy(selectedFilter = filter) }
+    }
+
+    fun petMascot() {
+        localState.update { it.copy(whisperIndex = it.whisperIndex + 1) }
+    }
+
+    fun openDetail(transaction: Transaction) {
+        localState.update { it.copy(selectedDetailTransaction = transaction) }
+    }
+
+    fun closeDetail() {
+        localState.update { it.copy(selectedDetailTransaction = null) }
+    }
+
+    fun openManualAdd() {
+        localState.update { it.copy(showManualAddSheet = true) }
+    }
+
+    fun closeManualAdd() {
+        localState.update { it.copy(showManualAddSheet = false) }
+    }
+
+    fun openPendingTransaction(transaction: Transaction) {
+        localState.update {
+            it.copy(
+                manualPendingPreview = PendingCapturePreview(
+                    transaction = transaction,
+                    sanitizedText = "已通过本地 PiiSanitizer 脱敏（卡号仅保留尾号，余额与手机已剥离）",
+                    redactionCount = 0,
+                    usedFallbackParser = false,
+                    isMerged = transaction.mergedSources.size > 1,
+                ),
+            )
+        }
+    }
+
+    fun closePendingSheet() {
+        ingestionManager.clearPendingPreview()
+        localState.update { it.copy(manualPendingPreview = null) }
+    }
+
+    fun simulateNextCapture() {
+        val scenarios = SimulationScenario.entries
+        val scenario = scenarios[scenarioIndex % scenarios.size]
+        scenarioIndex++
+        simulateCapture(scenario)
+    }
+
+    fun simulateCapture(scenario: SimulationScenario) {
+        viewModelScope.launch {
+            localState.update { it.copy(isSimulating = true) }
+            runCatching {
+                ingestionManager.simulateCapture(scenario)
+            }
+            localState.update { it.copy(isSimulating = false) }
+        }
+    }
+
+    fun confirmPending(
+        transactionId: String,
+        category: TransactionCategory,
+        note: String?,
+    ) {
+        viewModelScope.launch {
+            ledgerRepository.updateTransactionCategoryAndNote(
+                id = transactionId,
+                category = category,
+                note = note?.trim()?.takeIf { it.isNotEmpty() },
+            )
+            ledgerRepository.confirmTransaction(transactionId)
+            closePendingSheet()
+        }
+    }
+
+    fun dismissPending(transaction: Transaction) {
+        viewModelScope.launch {
+            ledgerRepository.dismissTransaction(
+                id = transaction.id,
+                log = CaptureLogEntity(
+                    id = "log-dismiss-${UUID.randomUUID()}",
+                    source = transaction.mergedSources.first().name,
+                    sanitizedPreview = "${transaction.merchant} ${transaction.originalAmount.toDisplayString()}",
+                    status = CaptureLogStatus.DISMISSED.name,
+                    linkedTransactionId = transaction.id,
+                    timestampEpochMs = System.currentTimeMillis(),
+                ),
+            )
+            closePendingSheet()
+        }
+    }
+
+    fun updateTransactionDetails(
+        transactionId: String,
+        category: TransactionCategory,
+        note: String?,
+    ) {
+        viewModelScope.launch {
+            ledgerRepository.updateTransactionCategoryAndNote(
+                id = transactionId,
+                category = category,
+                note = note?.trim()?.takeIf { it.isNotEmpty() },
+            )
+            closeDetail()
+        }
+    }
+
+    fun deleteTransaction(transactionId: String) {
+        viewModelScope.launch {
+            ledgerRepository.deleteTransaction(transactionId)
+            closeDetail()
+        }
+    }
+
+    fun saveManualTransaction(
+        isExpense: Boolean,
+        currency: CurrencyCode,
+        amountText: String,
+        merchant: String,
+        category: TransactionCategory,
+        account: String,
+        note: String?,
+    ): Boolean {
+        val originalMoney = MoneyAmount.parse(amountText, currency) ?: return false
+        if (originalMoney.minorUnits <= 0L) return false
+        val cleanMerchant = merchant.trim().takeIf { it.isNotEmpty() } ?: return false
+        val currentState = uiState.value
+        val snapshot = currentState.currencyConverter.convert(originalMoney, currentState.primaryCurrency)
+            ?: return false
+
+        val txn = Transaction(
+            id = "manual-${UUID.randomUUID()}",
+            originalAmountMinor = snapshot.originalAmount.minorUnits,
+            originalCurrency = snapshot.originalAmount.currency,
+            fxRateSnapshot = snapshot.fxRateSnapshot,
+            primaryAmountMinor = snapshot.primaryAmount.minorUnits,
+            primaryCurrency = snapshot.primaryAmount.currency,
+            merchant = cleanMerchant,
+            category = category,
+            account = account.trim().ifEmpty { "手动账户" },
+            mergedSources = listOf(CaptureSource.MANUAL),
+            timestampEpochMs = System.currentTimeMillis(),
+            note = note?.trim()?.takeIf { it.isNotEmpty() },
+            isConfirmed = true,
+            isExpense = isExpense,
+        )
+        viewModelScope.launch {
+            ledgerRepository.saveTransaction(txn)
+            closeManualAdd()
+        }
+        return true
+    }
+
+    fun loadSampleTransactions() {
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            ledgerRepository.ensureDefaultRatesSeeded(now)
+            val rates = ledgerRepository.getCurrencyRates()
+            val prefs = preferencesRepository.current()
+            val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
+
+            fun sample(
+                id: String,
+                offsetMs: Long,
+                amount: Long,
+                currency: CurrencyCode,
+                merchant: String,
+                category: TransactionCategory,
+                account: String,
+                sources: List<CaptureSource>,
+                isExpense: Boolean = true,
+                note: String? = null,
+            ): Transaction {
+                val snap = converter.convert(MoneyAmount(amount, currency), prefs.primaryCurrency)
+                    ?: converter.convertWithSnapshot(MoneyAmount(amount, currency), prefs.primaryCurrency, "1")
+                return Transaction(
+                    id = id,
+                    originalAmountMinor = snap.originalAmount.minorUnits,
+                    originalCurrency = snap.originalAmount.currency,
+                    fxRateSnapshot = snap.fxRateSnapshot,
+                    primaryAmountMinor = snap.primaryAmount.minorUnits,
+                    primaryCurrency = snap.primaryAmount.currency,
+                    merchant = merchant,
+                    category = category,
+                    account = account,
+                    mergedSources = sources,
+                    timestampEpochMs = now - offsetMs,
+                    note = note,
+                    isConfirmed = true,
+                    isExpense = isExpense,
+                )
+            }
+
+            val items = listOf(
+                sample(
+                    id = "sample-hkd-coffee",
+                    offsetMs = 3_600_000L,
+                    amount = 6800L,
+                    currency = CurrencyCode.HKD,
+                    merchant = "翠华茶餐厅 (中环店)",
+                    category = TransactionCategory.FOOD,
+                    account = "汇丰银行信用卡 ****3319",
+                    sources = listOf(CaptureSource.WECHAT_NOTIFICATION, CaptureSource.BANK_SMS),
+                    note = "港币午餐自动去重",
+                ),
+                sample(
+                    id = "sample-wx-starbucks",
+                    offsetMs = 86_400_000L,
+                    amount = 4250L,
+                    currency = CurrencyCode.CNY,
+                    merchant = "星巴克咖啡 (静安寺店)",
+                    category = TransactionCategory.FOOD,
+                    account = "微信零钱",
+                    sources = listOf(CaptureSource.WECHAT_NOTIFICATION),
+                ),
+                sample(
+                    id = "sample-ali-hema",
+                    offsetMs = 2 * 86_400_000L,
+                    amount = 15680L,
+                    currency = CurrencyCode.CNY,
+                    merchant = "盒马鲜生",
+                    category = TransactionCategory.DAILY,
+                    account = "花呗",
+                    sources = listOf(CaptureSource.ALIPAY_NOTIFICATION),
+                ),
+                sample(
+                    id = "sample-usd-netflix",
+                    offsetMs = 3 * 86_400_000L,
+                    amount = 1299L,
+                    currency = CurrencyCode.USD,
+                    merchant = "Netflix",
+                    category = TransactionCategory.ENTERTAINMENT,
+                    account = "招商银行信用卡 ****8842",
+                    sources = listOf(CaptureSource.EMAIL_BILL),
+                    note = "月度订阅",
+                ),
+                sample(
+                    id = "sample-didi",
+                    offsetMs = 4 * 86_400_000L,
+                    amount = 3650L,
+                    currency = CurrencyCode.CNY,
+                    merchant = "滴滴出行",
+                    category = TransactionCategory.TRANSPORT,
+                    account = "支付宝",
+                    sources = listOf(CaptureSource.ALIPAY_NOTIFICATION),
+                ),
+            )
+            ledgerRepository.importTransactions(items)
+        }
+    }
+}

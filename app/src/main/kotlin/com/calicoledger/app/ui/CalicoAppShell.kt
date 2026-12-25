@@ -1,0 +1,278 @@
+package com.calicoledger.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.calicoledger.app.ui.ledger.AutoCaptureConfirmSheet
+import com.calicoledger.app.ui.ledger.LedgerScreen
+import com.calicoledger.app.ui.ledger.LedgerViewModel
+import com.calicoledger.app.ui.ledger.ManualAddTransactionSheet
+import com.calicoledger.app.ui.ledger.TransactionDetailSheet
+import com.calicoledger.app.ui.theme.CalicoTheme
+
+enum class CalicoTab(val labelZh: String, val icon: ImageVector) {
+    LEDGER("账单", Icons.AutoMirrored.Rounded.ReceiptLong),
+    AI_NOTES("小纸条", Icons.Rounded.AutoAwesome),
+    CAPTURE("顺风耳", Icons.Rounded.Radar),
+    SETTINGS("设置", Icons.Rounded.Settings),
+}
+
+@Composable
+fun CalicoAppShell(
+    ledgerViewModel: LedgerViewModel = hiltViewModel(),
+) {
+    val colors = CalicoTheme.colors
+    var currentTab by remember { mutableStateOf(CalicoTab.LEDGER) }
+    val ledgerState by ledgerViewModel.uiState.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.canvas)
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        // Fixed-viewport content container (no outer full-page scroll)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+        ) {
+            when (currentTab) {
+                CalicoTab.LEDGER -> LedgerScreen(
+                    state = ledgerState,
+                    onSelectFilter = ledgerViewModel::selectFilter,
+                    onPetMascot = ledgerViewModel::petMascot,
+                    onSimulateCapture = ledgerViewModel::simulateNextCapture,
+                    onOpenPending = ledgerViewModel::openPendingTransaction,
+                    onOpenDetail = ledgerViewModel::openDetail,
+                    onOpenManualAdd = ledgerViewModel::openManualAdd,
+                    onLoadSampleData = ledgerViewModel::loadSampleTransactions,
+                )
+
+                CalicoTab.AI_NOTES -> PlaceholderTabScreen(
+                    title = "三花的财务小纸条",
+                    subtitle = "AI 洞察、趋势图表与独立月度深度报告将在下一里程碑接入。",
+                )
+
+                CalicoTab.CAPTURE -> PlaceholderTabScreen(
+                    title = "三花的顺风耳",
+                    subtitle = "多渠道开关、权限引导与脱敏捕获日志将在下一里程碑接入。",
+                )
+
+                CalicoTab.SETTINGS -> PlaceholderTabScreen(
+                    title = "设置",
+                    subtitle = "主副币种、参考汇率微调、本地/云端 AI 模型测试与 CSV 导入导出将在下一里程碑接入。",
+                )
+            }
+        }
+
+        // Frozen 5-slot bottom navigation bar (no overlapping floating FAB)
+        CalicoBottomDock(
+            currentTab = currentTab,
+            onSelectTab = { currentTab = it },
+            onQuickAdd = ledgerViewModel::openManualAdd,
+        )
+    }
+
+    ledgerState.activePendingPreview?.let { preview ->
+        AutoCaptureConfirmSheet(
+            preview = preview,
+            onConfirm = { category, note ->
+                ledgerViewModel.confirmPending(preview.transaction.id, category, note)
+            },
+            onDismissItem = { ledgerViewModel.dismissPending(preview.transaction) },
+            onClose = ledgerViewModel::closePendingSheet,
+        )
+    }
+
+    ledgerState.selectedDetailTransaction?.let { txn ->
+        TransactionDetailSheet(
+            transaction = txn,
+            onSave = { category, note ->
+                ledgerViewModel.updateTransactionDetails(txn.id, category, note)
+            },
+            onDelete = { ledgerViewModel.deleteTransaction(txn.id) },
+            onClose = ledgerViewModel::closeDetail,
+        )
+    }
+
+    if (ledgerState.showManualAddSheet) {
+        ManualAddTransactionSheet(
+            primaryCurrency = ledgerState.primaryCurrency,
+            converter = ledgerState.currencyConverter,
+            onSave = ledgerViewModel::saveManualTransaction,
+            onClose = ledgerViewModel::closeManualAdd,
+        )
+    }
+}
+
+@Composable
+private fun CalicoBottomDock(
+    currentTab: CalicoTab,
+    onSelectTab: (CalicoTab) -> Unit,
+    onQuickAdd: () -> Unit,
+) {
+    val colors = CalicoTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(colors.surface.copy(alpha = 0.96f))
+            .navigationBarsPadding(),
+    ) {
+        HorizontalDivider(color = colors.borderHairline)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            DockTabItem(
+                tab = CalicoTab.LEDGER,
+                selected = currentTab == CalicoTab.LEDGER,
+                onClick = { onSelectTab(CalicoTab.LEDGER) },
+                modifier = Modifier.weight(1f),
+            )
+            DockTabItem(
+                tab = CalicoTab.AI_NOTES,
+                selected = currentTab == CalicoTab.AI_NOTES,
+                onClick = { onSelectTab(CalicoTab.AI_NOTES) },
+                modifier = Modifier.weight(1f),
+            )
+
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 8.dp)
+                    .width(50.dp)
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.primary)
+                    .clickable(onClick = onQuickAdd),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = "手动记一笔",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+
+            DockTabItem(
+                tab = CalicoTab.CAPTURE,
+                selected = currentTab == CalicoTab.CAPTURE,
+                onClick = { onSelectTab(CalicoTab.CAPTURE) },
+                modifier = Modifier.weight(1f),
+            )
+            DockTabItem(
+                tab = CalicoTab.SETTINGS,
+                selected = currentTab == CalicoTab.SETTINGS,
+                onClick = { onSelectTab(CalicoTab.SETTINGS) },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockTabItem(
+    tab: CalicoTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = CalicoTheme.colors
+    val tint = if (selected) colors.primary else colors.textMuted
+    Column(
+        modifier = modifier
+            .clickable(
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onClick,
+            )
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Icon(
+            imageVector = tab.icon,
+            contentDescription = tab.labelZh,
+            tint = tint,
+            modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = tab.labelZh,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = tint,
+        )
+    }
+}
+
+@Composable
+private fun PlaceholderTabScreen(
+    title: String,
+    subtitle: String,
+) {
+    val colors = CalicoTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(
+            text = title,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = subtitle,
+            fontSize = 13.sp,
+            color = colors.textSecondary,
+        )
+    }
+}

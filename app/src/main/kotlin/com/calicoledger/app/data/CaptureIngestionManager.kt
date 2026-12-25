@@ -1,0 +1,229 @@
+package com.calicoledger.app.data
+
+import com.calicoledger.capture.base.CaptureChannelType
+import com.calicoledger.capture.base.CaptureEventBus
+import com.calicoledger.core.ai.LedgerAiParser
+import com.calicoledger.core.database.entity.CaptureLogEntity
+import com.calicoledger.core.database.entity.CaptureLogStatus
+import com.calicoledger.core.database.repository.LedgerRepository
+import com.calicoledger.core.model.CaptureSource
+import com.calicoledger.core.model.CurrencyConverter
+import com.calicoledger.core.model.RawCaptureEvent
+import com.calicoledger.core.model.Transaction
+import com.calicoledger.core.pipeline.CapturePipeline
+import com.calicoledger.core.pipeline.CapturePipelineResult
+import com.calicoledger.core.pipeline.DeduplicationEngine
+import com.calicoledger.core.pipeline.DeduplicationResult
+import com.calicoledger.core.pipeline.PiiSanitizer
+import com.calicoledger.core.pipeline.RegexExpenseParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.UUID
+import javax.inject.Inject
+import javax.inject.Singleton
+
+enum class SimulationScenario(val labelZh: String) {
+    WECHAT_COFFEE("微信咖啡 ¥42.50"),
+    ALIPAY_GROCERY("支付宝超市 ¥68.90"),
+    HKD_DINING("港币消费 HK$ 128.00"),
+    CROSS_CHANNEL_DEDUP("跨渠道去重双事件"),
+}
+
+data class PendingCapturePreview(
+    val transaction: Transaction,
+    val sanitizedText: String,
+    val redactionCount: Int,
+    val usedFallbackParser: Boolean,
+    val isMerged: Boolean,
+)
+
+@Singleton
+class CaptureIngestionManager @Inject constructor(
+    private val eventBus: CaptureEventBus,
+    private val ledgerRepository: LedgerRepository,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val sanitizer: PiiSanitizer,
+    private val deduplicationEngine: DeduplicationEngine,
+    private val regexExpenseParser: RegexExpenseParser,
+    private val ledgerAiParser: LedgerAiParser,
+) {
+    private var collectorJob: Job? = null
+
+    private val _latestPendingPreview = MutableStateFlow<PendingCapturePreview?>(null)
+    val latestPendingPreview: StateFlow<PendingCapturePreview?> = _latestPendingPreview.asStateFlow()
+
+    fun start(scope: CoroutineScope) {
+        if (collectorJob?.isActive == true) return
+        collectorJob = scope.launch {
+            ledgerRepository.ensureDefaultRatesSeeded(System.currentTimeMillis())
+            eventBus.events.collect { event ->
+                processEvent(event, respectChannelToggle = true)
+            }
+        }
+    }
+
+    fun clearPendingPreview() {
+        _latestPendingPreview.value = null
+    }
+
+    suspend fun simulateCapture(scenario: SimulationScenario): PendingCapturePreview? {
+        val now = System.currentTimeMillis()
+        val idSuffix = UUID.randomUUID().toString().take(8)
+        return when (scenario) {
+            SimulationScenario.WECHAT_COFFEE -> processEvent(
+                RawCaptureEvent(
+                    id = "sim-wx-$idSuffix",
+                    source = CaptureSource.WECHAT_NOTIFICATION,
+                    packageName = "com.tencent.mm",
+                    title = "微信支付",
+                    rawText = "微信支付：已向星巴克咖啡(静安寺店)付款¥42.50，订单号：420000192837465501",
+                    timestampEpochMs = now,
+                ),
+                respectChannelToggle = false,
+            )
+
+            SimulationScenario.ALIPAY_GROCERY -> processEvent(
+                RawCaptureEvent(
+                    id = "sim-ali-$idSuffix",
+                    source = CaptureSource.ALIPAY_NOTIFICATION,
+                    packageName = "com.eg.android.AlipayGphone",
+                    title = "支付宝",
+                    rawText = "在盒马鲜生消费68.90元，付款方式：花呗，余额12,345.67元",
+                    timestampEpochMs = now,
+                ),
+                respectChannelToggle = false,
+            )
+
+            SimulationScenario.HKD_DINING -> processEvent(
+                RawCaptureEvent(
+                    id = "sim-hkd-$idSuffix",
+                    source = CaptureSource.BANK_SMS,
+                    packageName = "HSBC",
+                    title = "汇丰银行动账提醒",
+                    rawText = "尊敬的张三先生，您尾号3319信用卡消费HK$ 128.00，商户：翠华茶餐厅(中环店)，可用额度HK$ 18,500.00。",
+                    timestampEpochMs = now,
+                ),
+                respectChannelToggle = false,
+            )
+
+            SimulationScenario.CROSS_CHANNEL_DEDUP -> {
+                processEvent(
+                    RawCaptureEvent(
+                        id = "sim-dup-a-$idSuffix",
+                        source = CaptureSource.WECHAT_NOTIFICATION,
+                        packageName = "com.tencent.mm",
+                        title = "微信支付",
+                        rawText = "微信支付：已向瑞幸咖啡付款¥19.90",
+                        timestampEpochMs = now,
+                    ),
+                    respectChannelToggle = false,
+                )
+                processEvent(
+                    RawCaptureEvent(
+                        id = "sim-dup-b-$idSuffix",
+                        source = CaptureSource.BANK_SMS,
+                        packageName = "95555",
+                        title = "招商银行",
+                        rawText = "【招商银行】您尾号8842信用卡消费19.90元，余额9,876.54元。",
+                        timestampEpochMs = now + 25_000L,
+                    ),
+                    respectChannelToggle = false,
+                )
+            }
+        }
+    }
+
+    private suspend fun processEvent(
+        event: RawCaptureEvent,
+        respectChannelToggle: Boolean,
+    ): PendingCapturePreview? {
+        val prefs = preferencesRepository.current()
+        if (respectChannelToggle && !isChannelEnabledFor(event.source, prefs.enabledChannels)) {
+            return null
+        }
+
+        val rates = ledgerRepository.getCurrencyRates()
+        val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
+        val recentCandidates = ledgerRepository.getRecentTransactions(
+            minTimestampEpochMs = event.timestampEpochMs - RECENT_LOOKUP_WINDOW_MS,
+        )
+
+        val pipeline = CapturePipeline(
+            primaryCurrency = prefs.primaryCurrency,
+            currencyConverter = converter,
+            sanitizer = sanitizer,
+            fallbackParser = regexExpenseParser,
+            expenseParser = ledgerAiParser,
+            deduplicationEngine = deduplicationEngine,
+            parserTimeoutMs = prefs.aiConfig.captureTimeoutMs,
+        )
+
+        return when (val result = pipeline.process(event, recentCandidates)) {
+            is CapturePipelineResult.Ignored -> {
+                ledgerRepository.recordCaptureLog(
+                    CaptureLogEntity(
+                        id = "log-${UUID.randomUUID()}",
+                        source = event.source.name,
+                        sanitizedPreview = result.sanitizedText.text.take(PREVIEW_MAX_LENGTH),
+                        status = CaptureLogStatus.IGNORED.name,
+                        linkedTransactionId = null,
+                        timestampEpochMs = event.timestampEpochMs,
+                    ),
+                )
+                null
+            }
+
+            is CapturePipelineResult.Captured -> {
+                val (targetTxn, status, isMerged) = when (val dedup = result.deduplicationResult) {
+                    is DeduplicationResult.Unique -> Triple(dedup.transaction, CaptureLogStatus.CAPTURED, false)
+                    is DeduplicationResult.Merged -> Triple(dedup.mergedTransaction, CaptureLogStatus.MERGED, true)
+                }
+
+                ledgerRepository.saveTransactionWithLog(
+                    transaction = targetTxn,
+                    log = CaptureLogEntity(
+                        id = "log-${UUID.randomUUID()}",
+                        source = event.source.name,
+                        sanitizedPreview = result.sanitizedText.text.take(PREVIEW_MAX_LENGTH),
+                        status = status.name,
+                        linkedTransactionId = targetTxn.id,
+                        timestampEpochMs = event.timestampEpochMs,
+                    ),
+                )
+
+                val preview = PendingCapturePreview(
+                    transaction = targetTxn,
+                    sanitizedText = result.sanitizedText.text,
+                    redactionCount = result.sanitizedText.redactionCount,
+                    usedFallbackParser = result.usedFallbackParser,
+                    isMerged = isMerged,
+                )
+                _latestPendingPreview.value = preview
+                preview
+            }
+        }
+    }
+
+    private fun isChannelEnabledFor(source: CaptureSource, enabled: Set<CaptureChannelType>): Boolean =
+        when (source) {
+            CaptureSource.WECHAT_NOTIFICATION,
+            CaptureSource.ALIPAY_NOTIFICATION,
+            CaptureSource.BANK_NOTIFICATION,
+            -> CaptureChannelType.NOTIFICATION in enabled
+
+            CaptureSource.WECHAT_ACCESSIBILITY -> CaptureChannelType.ACCESSIBILITY in enabled
+            CaptureSource.BANK_SMS -> CaptureChannelType.BANK_SMS in enabled
+            CaptureSource.EMAIL_BILL -> CaptureChannelType.EMAIL_BILL in enabled
+            CaptureSource.CSV_IMPORT -> CaptureChannelType.CSV_IMPORT in enabled
+            CaptureSource.MANUAL -> true
+        }
+
+    companion object {
+        private const val RECENT_LOOKUP_WINDOW_MS = 5 * 60_000L
+        private const val PREVIEW_MAX_LENGTH = 120
+    }
+}
