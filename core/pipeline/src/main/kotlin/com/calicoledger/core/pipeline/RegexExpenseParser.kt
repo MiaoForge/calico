@@ -1,0 +1,340 @@
+package com.calicoledger.core.pipeline
+
+import com.calicoledger.core.model.CaptureSource
+import com.calicoledger.core.model.CurrencyCode
+import com.calicoledger.core.model.MoneyAmount
+import com.calicoledger.core.model.ParsedExpense
+import com.calicoledger.core.model.ParserSource
+import com.calicoledger.core.model.TransactionCategory
+import java.util.Locale
+
+class RegexExpenseParser {
+
+    fun parse(sanitizedText: String, source: CaptureSource): ParsedExpense? {
+        val text = sanitizedText.trim()
+        if (text.isEmpty()) return null
+        if (isNonTransactionMessage(text)) return null
+        if (!TRANSACTION_VERB_REGEX.containsMatchIn(text)) return null
+
+        val extractedAmount = extractAmountAndCurrency(text) ?: return null
+        if (extractedAmount.money.minorUnits <= 0L) return null
+
+        val isRefund = REFUND_REGEX.containsMatchIn(text)
+        val isIncome = !isRefund && INCOME_REGEX.containsMatchIn(text)
+        val isExpense = !isRefund && !isIncome
+
+        val merchant = extractMerchant(text, source)
+        val account = extractAccount(text, source)
+        val category = inferCategory(merchant = merchant, text = text, isExpense = isExpense, isRefund = isRefund)
+
+        return ParsedExpense(
+            merchant = merchant,
+            originalAmountMinor = extractedAmount.money.minorUnits,
+            originalCurrency = extractedAmount.money.currency,
+            category = category,
+            account = account,
+            confidence = if (merchant in DEFAULT_MERCHANTS) 0.55f else 0.78f,
+            isExpense = isExpense,
+            parserSource = ParserSource.REGEX_FALLBACK,
+        )
+    }
+
+    private fun isNonTransactionMessage(text: String): Boolean =
+        NON_TRANSACTION_REGEX.containsMatchIn(text)
+
+    private fun extractAmountAndCurrency(text: String): ExtractedAmount? {
+        val verbPrefixCandidates = listOf(VERB_PREFIX_SYMBOL_REGEX, VERB_PREFIX_SUFFIX_CURRENCY_REGEX)
+        for (regex in verbPrefixCandidates) {
+            regex.find(text)?.let { match ->
+                val rawCurrency = match.groupValues[1]
+                val rawNumber = match.groupValues[2]
+                val parsed = if (regex === VERB_PREFIX_SYMBOL_REGEX) {
+                    toExtractedAmount(rawCurrency, rawNumber)
+                } else {
+                    toExtractedAmount(rawNumber, rawCurrency)
+                }
+                if (parsed != null) return parsed
+            }
+        }
+
+        SYMBOL_AMOUNT_REGEX.find(text)?.let { match ->
+            toExtractedAmount(match.groupValues[1], match.groupValues[2])?.let { return it }
+        }
+        AMOUNT_SUFFIX_CURRENCY_REGEX.find(text)?.let { match ->
+            toExtractedAmount(match.groupValues[2], match.groupValues[1])?.let { return it }
+        }
+        return null
+    }
+
+    private fun toExtractedAmount(currencyToken: String, numberToken: String): ExtractedAmount? {
+        val currency = resolveCurrency(currencyToken) ?: return null
+        val money = MoneyAmount.parse(numberToken, currency) ?: return null
+        return ExtractedAmount(money)
+    }
+
+    private fun resolveCurrency(rawToken: String): CurrencyCode? {
+        val normalized = rawToken.trim().uppercase(Locale.ROOT)
+        return when (normalized) {
+            "HK$", "HKD", "港币", "港元" -> CurrencyCode.HKD
+            "US$", "USD", "$", "美元", "美金" -> CurrencyCode.USD
+            "JP¥", "JPY", "日元", "日圆" -> CurrencyCode.JPY
+            "EUR", "€", "欧元" -> CurrencyCode.EUR
+            "RMB", "CNY", "¥", "￥", "人民币", "元" -> CurrencyCode.CNY
+            else -> CurrencyCode.fromCodeOrNull(normalized)
+        }
+    }
+
+    private fun extractMerchant(text: String, source: CaptureSource): String {
+        for (regex in MERCHANT_PATTERNS) {
+            val match = regex.find(text) ?: continue
+            val cleaned = cleanMerchant(match.groupValues[1])
+            if (cleaned.isNotEmpty() && cleaned.length >= 2) {
+                return cleaned
+            }
+        }
+        return when (source) {
+            CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> "微信商户"
+            CaptureSource.ALIPAY_NOTIFICATION -> "支付宝商户"
+            CaptureSource.BANK_NOTIFICATION, CaptureSource.BANK_SMS -> "银行卡消费"
+            else -> "未知商户"
+        }
+    }
+
+    private fun cleanMerchant(raw: String): String {
+        var cleaned = raw
+            .replace(PLACEHOLDER_REGEX, "")
+            .trim()
+            .trimStart(':', '：', ' ', '-', '在', '向')
+            .trimEnd(' ', '，', ',', '。', '；', ';', '(', '（', ')', '）', ':', '：', '-', '处')
+            .trim()
+        // Drop leading generic action words if captured lazily.
+        cleaned = LEADING_NOISE_REGEX.replace(cleaned, "").trim()
+        if (cleaned in MERCHANT_NOISE_VALUES) return ""
+        return cleaned.take(40)
+    }
+
+    private fun extractAccount(text: String, source: CaptureSource): String {
+        val wallet = WALLET_PATTERNS.firstOrNull { text.contains(it, ignoreCase = true) }
+        val bank = BANK_NAME_MAP.entries.firstOrNull { text.contains(it.key, ignoreCase = true) }?.value
+        val cardType = CARD_TYPE_PATTERNS.firstOrNull { text.contains(it, ignoreCase = true) }
+        val tail = CARD_TAIL_EXTRACT_REGEX.find(text)
+            ?.let { match -> match.groupValues[1].ifEmpty { match.groupValues[2] } }
+            ?.takeIf { it.isNotEmpty() }
+
+        if (bank != null) {
+            val normalizedType = when {
+                cardType == null -> ""
+                cardType.equals("credit card", ignoreCase = true) -> "信用卡"
+                cardType.equals("debit card", ignoreCase = true) -> "借记卡"
+                else -> cardType
+            }
+            val tailPart = if (tail != null) " ****$tail" else ""
+            return "$bank$normalizedType$tailPart".trim()
+        }
+
+        if (wallet != null) {
+            return if (tail != null) "$wallet ****$tail" else wallet
+        }
+
+        if (tail != null) {
+            return if (cardType != null) "$cardType ****$tail" else "银行卡 ****$tail"
+        }
+
+        return when (source) {
+            CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> "微信支付"
+            CaptureSource.ALIPAY_NOTIFICATION -> "支付宝"
+            CaptureSource.BANK_NOTIFICATION, CaptureSource.BANK_SMS -> "银行卡"
+            else -> "未知账户"
+        }
+    }
+
+    private fun inferCategory(
+        merchant: String,
+        text: String,
+        isExpense: Boolean,
+        isRefund: Boolean,
+    ): TransactionCategory {
+        val combined = "$merchant $text".lowercase(Locale.ROOT)
+        if (!isExpense && !isRefund) {
+            return TransactionCategory.INCOME
+        }
+        return CATEGORY_KEYWORDS.firstOrNull { (_, keywords) ->
+            keywords.any { keyword -> combined.contains(keyword) }
+        }?.first ?: TransactionCategory.OTHER
+    }
+
+    private data class ExtractedAmount(val money: MoneyAmount)
+
+    companion object {
+        private val DEFAULT_MERCHANTS = setOf("微信商户", "支付宝商户", "银行卡消费", "未知商户")
+        private val MERCHANT_NOISE_VALUES = setOf(
+            "当前",
+            "可用",
+            "实时",
+            "账户",
+            "交易成功",
+            "已入账",
+            "请核对",
+            "如非本人",
+            "详询",
+            "如有疑问",
+            "感谢使用",
+        )
+
+        private const val CURRENCY_SYMBOL_GROUP =
+            "(HK\\$|US\\$|JP¥|HKD|USD|JPY|EUR|RMB|CNY|港币|港元|美元|美金|日元|日圆|欧元|人民币|¥|￥|\\$|€)"
+        private const val NUMBER_GROUP =
+            "(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)"
+        private const val CURRENCY_SUFFIX_GROUP =
+            "(元|人民币|港币|港元|美元|美金|日元|日圆|欧元|RMB|CNY|HKD|USD|JPY|EUR)"
+
+        private val NON_TRANSACTION_REGEX = Regex(
+            pattern = "验证码|动态密码|动态码|校验码|verification\\s+code|\\bOTP\\b|" +
+                "优惠券|立减金|满减活动|立即领取|点击领取|抽奖|" +
+                "登录成功|异地登录|密码已修改|快递已到达|还款提醒|账单已出",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val TRANSACTION_VERB_REGEX = Regex(
+            pattern = "消费|支出|支付|付款|扣款|扣费|转出|转账|刷卡|收款|退款|退回|退至|到账|入账|收入|转入|工资|发薪|返现|" +
+                "spent|charged|paid|purchase|debited|credited|refunded|received",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val REFUND_REGEX = Regex(
+            pattern = "退款|退回|退至|refund(?:ed)?",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val INCOME_REGEX = Regex(
+            pattern = "收款|到账|入账|收入|转入|工资|发薪|返现|credited|received",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val VERB_PREFIX_SYMBOL_REGEX = Regex(
+            pattern = "(?:实付|消费|支出|支付|付款|扣款|扣费|退款|退回|收款|入账|到账|转账|转出|交易金额|" +
+                "spent|charged|paid|purchase(?:\\s+of)?|refunded|credited)\\s*(?:金额)?[:：为是]?\\s*" +
+                "$CURRENCY_SYMBOL_GROUP\\s*$NUMBER_GROUP",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val VERB_PREFIX_SUFFIX_CURRENCY_REGEX = Regex(
+            pattern = "(?:实付|消费|支出|支付|付款|扣款|扣费|退款|退回|收款|入账|到账|转账|转出|交易金额)\\s*" +
+                "(?:金额)?[:：为是]?\\s*$NUMBER_GROUP\\s*$CURRENCY_SUFFIX_GROUP",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val SYMBOL_AMOUNT_REGEX = Regex(
+            pattern = "$CURRENCY_SYMBOL_GROUP\\s*$NUMBER_GROUP",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val AMOUNT_SUFFIX_CURRENCY_REGEX = Regex(
+            pattern = "$NUMBER_GROUP\\s*$CURRENCY_SUFFIX_GROUP",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val MERCHANT_PATTERNS = listOf(
+            Regex("(?:交易商户|商户名称|收款方|商户|商家|门店|交易对象)\\s*[:：]\\s*([^，,。；;\\n（）()]+)"),
+            Regex("向\\s*([^，,。；;\\n（）()]+?)\\s*(?:付款|支付|转账)"),
+            Regex("在\\s*([^，,。；;\\n（）()]+?)\\s*(?:消费|支付|付款|购买|刷卡|下单)"),
+            Regex("来自\\s*([^，,。；;\\n（）()]+?)\\s*的(?:转账|红包|收款|退款)"),
+            Regex("商户[:：]?\\s*([^，,。；;\\n（）()]+)"),
+            Regex(
+                pattern = "\\bat\\s+([A-Za-z0-9][A-Za-z0-9\\s&.'\\-/]{1,36}?)(?=\\s+on\\b|\\s+via\\b|[.,;\\n]|$)",
+                option = RegexOption.IGNORE_CASE,
+            ),
+            Regex(
+                pattern = "(?:消费|支出|付款|扣款)[^，,。；;\\n]*?[，,]\\s*([^，,。；;\\n\\[（()]+?)(?=\\[|，|,|。|；|;|\\n|$)",
+            ),
+        )
+
+        private val PLACEHOLDER_REGEX = Regex("\\[[^\\]]{1,12}\\]")
+        private val LEADING_NOISE_REGEX = Regex("^(?:消费|支付|付款|扣款|交易金额|金额|商户)[:：\\s]*")
+
+        private val CARD_TAIL_EXTRACT_REGEX = Regex("\\*{4}(\\d{4})|尾号\\s*(\\d{4})")
+
+        private val WALLET_PATTERNS = listOf(
+            "微信零钱通",
+            "零钱通",
+            "微信零钱",
+            "支付宝余额",
+            "余额宝",
+            "花呗",
+            "八达通",
+            "Apple Pay",
+        )
+
+        private val CARD_TYPE_PATTERNS = listOf("信用卡", "储蓄卡", "借记卡", "白金卡", "credit card", "debit card")
+
+        private val BANK_NAME_MAP = linkedMapOf(
+            "招商银行" to "招商银行",
+            "招行" to "招商银行",
+            "工商银行" to "工商银行",
+            "工行" to "工商银行",
+            "建设银行" to "建设银行",
+            "建行" to "建设银行",
+            "中国银行" to "中国银行",
+            "中行" to "中国银行",
+            "中银香港" to "中银香港",
+            "交通银行" to "交通银行",
+            "交行" to "交通银行",
+            "农业银行" to "农业银行",
+            "农行" to "农业银行",
+            "汇丰银行" to "汇丰银行",
+            "汇丰" to "汇丰银行",
+            "HSBC" to "汇丰银行",
+            "恒生银行" to "恒生银行",
+            "平安银行" to "平安银行",
+            "浦发银行" to "浦发银行",
+            "兴业银行" to "兴业银行",
+            "民生银行" to "民生银行",
+            "光大银行" to "光大银行",
+            "广发银行" to "广发银行",
+        )
+
+        private val CATEGORY_KEYWORDS: List<Pair<TransactionCategory, List<String>>> = listOf(
+            TransactionCategory.FOOD to listOf(
+                "星巴克", "瑞幸", "喜茶", "奈雪", "麦当劳", "肯德基", "美团", "饿了么",
+                "海底捞", "咖啡", "奶茶", "茶饮", "餐饮", "餐厅", "食堂", "拉面",
+                "寿司", "火锅", "烧烤", "面包", "烘焙", "外卖", "大家乐", "美心",
+                "太兴", "starbucks", "mcdonald", "kfc", "cafe", "coffee", "restaurant",
+            ),
+            TransactionCategory.TRANSPORT to listOf(
+                "滴滴", "高德", "uber", "地铁", "公交", "铁路", "12306", "高铁",
+                "火车", "机票", "航空", "国航", "东航", "南航", "国泰", "打车",
+                "出租车", "顺风车", "高速", "etc", "停车", "加油", "中石化", "中石油",
+                "港铁", "mtr", "八达通", "octopus",
+            ),
+            TransactionCategory.SHOPPING to listOf(
+                "淘宝", "天猫", "京东", "拼多多", "亚马逊", "amazon", "apple store",
+                "苹果", "优衣库", "uniqlo", "zara", "无印良品", "muji", "迪卡侬",
+                "屈臣氏", "万宁", "莎莎", "百货", "商场", "服饰", "鞋帽", "数码",
+            ),
+            TransactionCategory.DAILY to listOf(
+                "超市", "便利店", "7-11", "7-eleven", "全家", "familymart", "罗森",
+                "lawson", "盒马", "山姆", "沃尔玛", "永辉", "大润发", "惠康", "百佳",
+                "美宜佳", "水电", "燃气", "话费", "宽带", "物业", "充值",
+            ),
+            TransactionCategory.ENTERTAINMENT to listOf(
+                "steam", "playstation", "psn", "nintendo", "switch", "xbox", "app store",
+                "google play", "netflix", "spotify", "youtube", "b站", "bilibili",
+                "爱奇艺", "腾讯视频", "优酷", "网易云", "qq音乐", "电影", "影城",
+                "猫眼", "大麦", "演出", "游戏", "openai", "chatgpt", "claude",
+                "icloud", "订阅", "subscription",
+            ),
+            TransactionCategory.HOUSING to listOf(
+                "房租", "租金", "公寓", "酒店", "民宿", "携程", "去哪儿", "飞猪",
+                "airbnb", "agoda", "booking", "装修", "家具", "宜家", "ikea",
+            ),
+            TransactionCategory.MEDICAL to listOf(
+                "医院", "诊所", "药店", "药房", "医保", "体检", "牙科", "口腔",
+                "医疗", "挂号", "pharmacy", "clinic", "hospital",
+            ),
+            TransactionCategory.EDUCATION to listOf(
+                "学校", "学费", "课程", "培训", "书店", "图书", "得到", "慕课",
+                "coursera", "udemy", "教育", "考试",
+            ),
+        )
+    }
+}

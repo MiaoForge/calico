@@ -1,0 +1,132 @@
+package com.calicoledger.core.pipeline
+
+import com.calicoledger.core.model.CaptureSource
+import com.calicoledger.core.model.CurrencyCode
+import com.calicoledger.core.model.ParserSource
+import com.calicoledger.core.model.TransactionCategory
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RegexExpenseParserTest {
+
+    private val sanitizer = PiiSanitizer()
+    private val parser = RegexExpenseParser()
+
+    private fun sanitizeAndParse(raw: String, source: CaptureSource) =
+        parser.parse(sanitizer.sanitize(raw).text, source)
+
+    @Test
+    fun parsesWeChatPaymentAndIncomeNotifications() {
+        val expense = sanitizeAndParse(
+            raw = "微信支付：您已向星巴克付款¥42.50，订单号：420000192837465501",
+            source = CaptureSource.WECHAT_NOTIFICATION,
+        )
+        assertNotNull(expense)
+        assertEquals(4250L, expense!!.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, expense.originalCurrency)
+        assertEquals("星巴克", expense.merchant)
+        assertEquals(TransactionCategory.FOOD, expense.category)
+        assertTrue(expense.isExpense)
+        assertEquals(ParserSource.REGEX_FALLBACK, expense.parserSource)
+
+        val income = sanitizeAndParse(
+            raw = "微信支付收款100.00元，来自张三的转账",
+            source = CaptureSource.WECHAT_NOTIFICATION,
+        )
+        assertNotNull(income)
+        assertEquals(10000L, income!!.originalAmountMinor)
+        assertFalse(income.isExpense)
+        assertEquals(TransactionCategory.INCOME, income.category)
+    }
+
+    @Test
+    fun parsesAlipayExpenseAndRefund() {
+        val expense = sanitizeAndParse(
+            raw = "支付宝：在盒马鲜生消费68.90元，付款方式：花呗",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(expense)
+        assertEquals(6890L, expense!!.originalAmountMinor)
+        assertEquals("盒马鲜生", expense.merchant)
+        assertEquals("花呗", expense.account)
+        assertEquals(TransactionCategory.DAILY, expense.category)
+        assertTrue(expense.isExpense)
+
+        val refund = sanitizeAndParse(
+            raw = "支付宝：退款¥35.00已到账至支付宝余额，商户：淘宝",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(refund)
+        assertEquals(3500L, refund!!.originalAmountMinor)
+        assertFalse(refund.isExpense)
+    }
+
+    @Test
+    fun parsesCmbSmsAndForeignCurrencySamples() {
+        val cmb = sanitizeAndParse(
+            raw = "【招商银行】尊敬的张三先生，您尾号8842信用卡12月26日消费42.50元，商户：星巴克，余额12,345.67元。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(cmb)
+        assertEquals(4250L, cmb!!.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, cmb.originalCurrency)
+        assertEquals("招商银行信用卡 ****8842", cmb.account)
+        assertEquals("星巴克", cmb.merchant)
+        assertEquals(TransactionCategory.FOOD, cmb.category)
+
+        val hsbc = sanitizeAndParse(
+            raw = "【汇丰银行】尾号3319信用卡消费HK$ 68.00，商户：Pacific Coffee，可用额度HK$ 18,500.00。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(hsbc)
+        assertEquals(6800L, hsbc!!.originalAmountMinor)
+        assertEquals(CurrencyCode.HKD, hsbc.originalCurrency)
+        assertEquals("汇丰银行信用卡 ****3319", hsbc.account)
+        assertEquals("Pacific Coffee", hsbc.merchant)
+
+        val usdSub = sanitizeAndParse(
+            raw = "Your card ending in 9901 was charged $12.99 at Netflix on 2026-12-26. Balance: $9,800.00",
+            source = CaptureSource.EMAIL_BILL,
+        )
+        assertNotNull(usdSub)
+        assertEquals(1299L, usdSub!!.originalAmountMinor)
+        assertEquals(CurrencyCode.USD, usdSub.originalCurrency)
+        assertEquals("Netflix", usdSub.merchant)
+        assertEquals(TransactionCategory.ENTERTAINMENT, usdSub.category)
+
+        val jpy = sanitizeAndParse(
+            raw = "【中国银行】您尾号5566信用卡消费JP¥ 1,280，商户：Lawson，余额1,000.00元",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(jpy)
+        assertEquals(1280L, jpy!!.originalAmountMinor)
+        assertEquals(CurrencyCode.JPY, jpy.originalCurrency)
+
+        val eur = sanitizeAndParse(
+            raw = "您已支付€9.90，商户：Spotify",
+            source = CaptureSource.EMAIL_BILL,
+        )
+        assertNotNull(eur)
+        assertEquals(990L, eur!!.originalAmountMinor)
+        assertEquals(CurrencyCode.EUR, eur.originalCurrency)
+    }
+
+    @Test
+    fun rejectsNonTransactionMessages() {
+        val noiseSamples = listOf(
+            "【招商银行】您的验证码为824193，5分钟内有效。",
+            "恭喜获得满100减20优惠券，立即领取！",
+            "您的账户于异地登录成功，如非本人操作请修改密码。",
+            "今晚一起去吃火锅吗？大概150元一个人。",
+            "您的储蓄卡当前余额12,345.67元。",
+            "   ",
+        )
+        noiseSamples.forEach { sample ->
+            assertNull("Expected null for non-transaction message: $sample", sanitizeAndParse(sample, CaptureSource.BANK_SMS))
+        }
+    }
+}
