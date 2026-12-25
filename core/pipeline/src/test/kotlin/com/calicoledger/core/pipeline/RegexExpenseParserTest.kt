@@ -116,6 +116,41 @@ class RegexExpenseParserTest {
     }
 
     @Test
+    fun preservesParenthesizedBranchNamesAndRejectsSanitizedFieldLabelsAsMerchants() {
+        val wechatBranch = sanitizeAndParse(
+            raw = "微信支付：已向星巴克咖啡(静安寺店)付款¥42.50，订单号：420000192837465501",
+            source = CaptureSource.WECHAT_NOTIFICATION,
+        )
+        assertNotNull(wechatBranch)
+        assertEquals("星巴克咖啡(静安寺店)", wechatBranch?.merchant)
+        assertEquals(4250L, wechatBranch?.originalAmountMinor)
+        assertEquals(TransactionCategory.FOOD, wechatBranch?.category)
+
+        val hkBranch = sanitizeAndParse(
+            raw = "尊敬的张三先生，您尾号3319信用卡消费HK$ 128.00，商户：翠华茶餐厅(中环店)，可用额度HK$ 18,500.00。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(hkBranch)
+        assertEquals("翠华茶餐厅(中环店)", hkBranch?.merchant)
+        assertEquals(12800L, hkBranch?.originalAmountMinor)
+        assertEquals(CurrencyCode.HKD, hkBranch?.originalCurrency)
+
+        val fullWidthBranch = sanitizeAndParse(
+            raw = "支付宝：在翠华茶餐厅（中环店）消费HK$ 88.00，订单号：2026122600001234",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(fullWidthBranch)
+        assertEquals("翠华茶餐厅（中环店）", fullWidthBranch?.merchant)
+
+        val fallbackNoLabelLeak = sanitizeAndParse(
+            raw = "【招商银行】您尾号8842信用卡消费19.90元，订单号：420000192837465501，余额9,876.54元。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(fallbackNoLabelLeak)
+        assertEquals("银行卡消费", fallbackNoLabelLeak?.merchant)
+    }
+
+    @Test
     fun rejectsNonTransactionMessages() {
         val noiseSamples = listOf(
             "【招商银行】您的验证码为824193，5分钟内有效。",

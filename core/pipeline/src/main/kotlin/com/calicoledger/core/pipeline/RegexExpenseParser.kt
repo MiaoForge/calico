@@ -105,8 +105,15 @@ class RegexExpenseParser {
             .replace(PLACEHOLDER_REGEX, "")
             .trim()
             .trimStart(':', '：', ' ', '-', '在', '向')
-            .trimEnd(' ', '，', ',', '。', '；', ';', '(', '（', ')', '）', ':', '：', '-', '处')
+            .trimEnd(' ', '，', ',', '。', '；', ';', '(', '（', ':', '：', '-', '处')
             .trim()
+        // Drop unmatched trailing closing parentheses while preserving balanced branch names like "星巴克(静安寺店)".
+        while (
+            (cleaned.endsWith(')') && cleaned.count { it == ')' } > cleaned.count { it == '(' }) ||
+            (cleaned.endsWith('）') && cleaned.count { it == '）' } > cleaned.count { it == '（' })
+        ) {
+            cleaned = cleaned.dropLast(1).trimEnd()
+        }
         // Drop leading generic action words if captured lazily.
         cleaned = LEADING_NOISE_REGEX.replace(cleaned, "").trim()
         if (cleaned in MERCHANT_NOISE_VALUES) return ""
@@ -179,6 +186,26 @@ class RegexExpenseParser {
             "详询",
             "如有疑问",
             "感谢使用",
+            "订单号",
+            "单号",
+            "交易单号",
+            "商户单号",
+            "流水号",
+            "交易流水号",
+            "参考号",
+            "凭证号",
+            "回单号",
+            "余额",
+            "当前余额",
+            "可用余额",
+            "账户余额",
+            "可用额度",
+            "付款方式",
+            "支付方式",
+            "收款方式",
+            "扣款方式",
+            "商户",
+            "商家",
         )
 
         private const val CURRENCY_SYMBOL_GROUP =
@@ -189,7 +216,7 @@ class RegexExpenseParser {
             "(元|人民币|港币|港元|美元|美金|日元|日圆|欧元|RMB|CNY|HKD|USD|JPY|EUR)"
 
         private val NON_TRANSACTION_REGEX = Regex(
-            pattern = "验证码|动态密码|动态码|校验码|verification\\s+code|\\bOTP\\b|" +
+            pattern = "验证码|动态密码|动态码|校验码|verification\\s+code|(?<![A-Za-z])OTP(?![A-Za-z])|" +
                 "优惠券|立减金|满减活动|立即领取|点击领取|抽奖|" +
                 "登录成功|异地登录|密码已修改|快递已到达|还款提醒|账单已出",
             option = RegexOption.IGNORE_CASE,
@@ -235,17 +262,17 @@ class RegexExpenseParser {
         )
 
         private val MERCHANT_PATTERNS = listOf(
-            Regex("(?:交易商户|商户名称|收款方|商户|商家|门店|交易对象)\\s*[:：]\\s*([^，,。；;\\n（）()]+)"),
-            Regex("向\\s*([^，,。；;\\n（）()]+?)\\s*(?:付款|支付|转账)"),
-            Regex("在\\s*([^，,。；;\\n（）()]+?)\\s*(?:消费|支付|付款|购买|刷卡|下单)"),
-            Regex("来自\\s*([^，,。；;\\n（）()]+?)\\s*的(?:转账|红包|收款|退款)"),
-            Regex("商户[:：]?\\s*([^，,。；;\\n（）()]+)"),
+            Regex("(?:交易商户|商户名称|收款方|商户|商家|门店|交易对象)\\s*[:：]\\s*([^，,。；;\\n\\[]+)"),
+            Regex("向\\s*([^，,。；;\\n\\[]+?)\\s*(?:付款|支付|转账)"),
+            Regex("在\\s*([^，,。；;\\n\\[]+?)\\s*(?:消费|支付|付款|购买|刷卡|下单)"),
+            Regex("来自\\s*([^，,。；;\\n\\[]+?)\\s*的(?:转账|红包|收款|退款)"),
+            Regex("商户[:：]?\\s*([^，,。；;\\n\\[]+)"),
             Regex(
-                pattern = "\\bat\\s+([A-Za-z0-9][A-Za-z0-9\\s&.'\\-/]{1,36}?)(?=\\s+on\\b|\\s+via\\b|[.,;\\n]|$)",
+                pattern = "\\bat\\s+([A-Za-z0-9][A-Za-z0-9\\s&.'\\-/()]{1,36}?)(?=\\s+on\\b|\\s+via\\b|[.,;\\n]|$)",
                 option = RegexOption.IGNORE_CASE,
             ),
             Regex(
-                pattern = "(?:消费|支出|付款|扣款)[^，,。；;\\n]*?[，,]\\s*([^，,。；;\\n\\[（()]+?)(?=\\[|，|,|。|；|;|\\n|$)",
+                pattern = "(?:消费|支出|付款|扣款)[^，,。；;\\n]*?[，,]\\s*([^，,。；;\\n\\[]+?)(?=\\[|，|,|。|；|;|\\n|$)",
             ),
         )
 
