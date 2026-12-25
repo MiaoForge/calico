@@ -1,0 +1,91 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Build, Test, Lint & Flavor Isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17 (compile toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup JDK 21 (Gradle daemon)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Accept Android SDK licenses
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+          fi
+
+      - name: Setup Gradle & validate wrapper
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      - name: Run JVM unit tests across all modules and flavors
+        run: |
+          ./gradlew --no-daemon --stacktrace \
+            :core:model:test \
+            :core:pipeline:test \
+            :core:ai:test \
+            :core:database:testDebugUnitTest \
+            :capture:base:testDebugUnitTest \
+            :capture:privileged:testDebugUnitTest \
+            :app:testPersonalFullDebugUnitTest \
+            :app:testStoreCompliantDebugUnitTest
+
+      - name: Assemble dual-flavor APKs & verify storeCompliant isolation
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --stacktrace \
+            :app:assemblePersonalFullDebug \
+            :app:assembleStoreCompliantDebug \
+            :app:verifyStoreCompliantManifest
+
+          if ./gradlew --no-daemon -q :app:dependencies --configuration storeCompliantDebugRuntimeClasspath | grep -qi "capture:privileged"; then
+            echo "::error::storeCompliant runtime classpath unexpectedly depends on :capture:privileged"
+            exit 1
+          fi
+
+      - name: Run Android Lint for both flavors
+        run: |
+          ./gradlew --no-daemon --stacktrace \
+            :app:lintPersonalFullDebug \
+            :app:lintStoreCompliantDebug
+
+      - name: Upload Lint reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-lint-reports
+          path: "**/build/reports/lint-results-*.html"
+          if-no-files-found: ignore
