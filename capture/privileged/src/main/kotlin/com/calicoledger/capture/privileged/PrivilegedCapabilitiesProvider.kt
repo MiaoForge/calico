@@ -1,0 +1,81 @@
+package com.calicoledger.capture.privileged
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.core.content.ContextCompat
+import com.calicoledger.capture.base.CaptureCapabilitiesProvider
+import com.calicoledger.capture.base.CaptureChannelDescriptor
+import com.calicoledger.capture.base.CaptureChannelType
+import com.calicoledger.capture.base.StoreCompliantCapabilitiesProvider
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class PrivilegedCapabilitiesProvider @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val baseProvider: StoreCompliantCapabilitiesProvider,
+) : CaptureCapabilitiesProvider {
+
+    override val isStoreCompliant: Boolean = false
+
+    override fun getChannelDescriptors(): List<CaptureChannelDescriptor> {
+        val restrictedHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+        return baseProvider.getChannelDescriptors().map { descriptor ->
+            when (descriptor.type) {
+                CaptureChannelType.ACCESSIBILITY -> descriptor.copy(
+                    descriptionZh = "仅监听微信支付完成页提取摘要，绝不读取聊天内容",
+                    isAvailableInFlavor = true,
+                    isPermissionGranted = isAccessibilityServiceEnabled(),
+                    requiresRestrictedSettingsHint = restrictedHint,
+                )
+
+                CaptureChannelType.BANK_SMS -> descriptor.copy(
+                    descriptionZh = "仅监听实时 RECEIVE_SMS 动账短信，不读取历史短信",
+                    isAvailableInFlavor = true,
+                    isPermissionGranted = isReceiveSmsGranted(),
+                    requiresRestrictedSettingsHint = restrictedHint,
+                )
+
+                else -> descriptor
+            }
+        }
+    }
+
+    override fun isChannelGranted(type: CaptureChannelType): Boolean = when (type) {
+        CaptureChannelType.ACCESSIBILITY -> isAccessibilityServiceEnabled()
+        CaptureChannelType.BANK_SMS -> isReceiveSmsGranted()
+        else -> baseProvider.isChannelGranted(type)
+    }
+
+    override fun createPermissionSettingsIntent(type: CaptureChannelType): Intent? = when (type) {
+        CaptureChannelType.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        CaptureChannelType.BANK_SMS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = android.net.Uri.fromParts("package", context.packageName, null)
+        }
+        else -> baseProvider.createPermissionSettingsIntent(type)
+    }
+
+    fun isReceiveSmsGranted(): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
+            PackageManager.PERMISSION_GRANTED
+
+    fun isAccessibilityServiceEnabled(): Boolean {
+        val enabledServices = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+        ) ?: return false
+        val expectedComponent = ComponentName(context, WeChatPaymentAccessibilityService::class.java)
+            .flattenToString()
+        val expectedShort = ComponentName(context, WeChatPaymentAccessibilityService::class.java)
+            .flattenToShortString()
+        return enabledServices
+            .split(':')
+            .any { it.equals(expectedComponent, ignoreCase = true) || it.equals(expectedShort, ignoreCase = true) }
+    }
+}
