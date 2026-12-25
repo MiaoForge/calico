@@ -1,0 +1,180 @@
+package com.calicoledger.app.ui.capture
+
+import android.content.Intent
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.calicoledger.app.data.CaptureIngestionManager
+import com.calicoledger.app.data.CsvImportHelper
+import com.calicoledger.app.data.SimulationScenario
+import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.capture.base.CaptureCapabilitiesProvider
+import com.calicoledger.capture.base.CaptureChannelDescriptor
+import com.calicoledger.capture.base.CaptureChannelType
+import com.calicoledger.capture.base.EmailBillParser
+import com.calicoledger.core.database.entity.CaptureLogEntity
+import com.calicoledger.core.database.repository.LedgerRepository
+import com.calicoledger.core.model.RedactionRule
+import com.calicoledger.core.pipeline.PiiSanitizer
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class CaptureCenterUiState(
+    val isStoreCompliant: Boolean = true,
+    val channels: List<CaptureChannelDescriptor> = emptyList(),
+    val enabledChannels: Set<CaptureChannelType> = emptySet(),
+    val recentLogs: List<CaptureLogEntity> = emptyList(),
+    val sandboxInput: String = "",
+    val sandboxOutput: String = "",
+    val sandboxRedactionCount: Int = 0,
+    val sandboxAppliedRules: Set<RedactionRule> = emptySet(),
+    val showEmailImportDialog: Boolean = false,
+    val statusMessage: String? = null,
+)
+
+@HiltViewModel
+class CaptureCenterViewModel @Inject constructor(
+    private val capabilitiesProvider: CaptureCapabilitiesProvider,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val ledgerRepository: LedgerRepository,
+    private val ingestionManager: CaptureIngestionManager,
+    private val sanitizer: PiiSanitizer,
+    private val emailBillParser: EmailBillParser,
+    private val csvImportHelper: CsvImportHelper,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        CaptureCenterUiState(
+            isStoreCompliant = capabilitiesProvider.isStoreCompliant,
+            channels = capabilitiesProvider.getChannelDescriptors().filter { it.isAvailableInFlavor },
+        ),
+    )
+    val uiState: StateFlow<CaptureCenterUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            preferencesRepository.preferences.collect { prefs ->
+                _uiState.update { it.copy(enabledChannels = prefs.enabledChannels) }
+            }
+        }
+        viewModelScope.launch {
+            ledgerRepository.observeRecentCaptureLogs(limit = 30).collect { logs ->
+                _uiState.update { it.copy(recentLogs = logs) }
+            }
+        }
+        refreshPermissions()
+    }
+
+    fun refreshPermissions() {
+        val available = capabilitiesProvider.getChannelDescriptors().filter { it.isAvailableInFlavor }
+        _uiState.update {
+            it.copy(
+                isStoreCompliant = capabilitiesProvider.isStoreCompliant,
+                channels = available,
+            )
+        }
+    }
+
+    fun setChannelEnabled(channel: CaptureChannelType, enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setChannelEnabled(channel, enabled)
+        }
+    }
+
+    fun createSettingsIntent(channel: CaptureChannelType): Intent? =
+        capabilitiesProvider.createPermissionSettingsIntent(channel)
+
+    fun updateSandboxInput(text: String) {
+        val sanitized = sanitizer.sanitize(text)
+        _uiState.update {
+            it.copy(
+                sandboxInput = text,
+                sandboxOutput = sanitized.text,
+                sandboxRedactionCount = sanitized.redactionCount,
+                sandboxAppliedRules = sanitized.appliedRules,
+            )
+        }
+    }
+
+    fun fillSandboxSample() {
+        updateSandboxInput(
+            "【招商银行】尊敬的张三先生，卡号6222 0210 0112 3456 8842，消费42.50元，" +
+                "身份证11010119900307123X，手机13812345678，订单号：420000192837465501，余额12,345.67元。",
+        )
+    }
+
+    fun triggerTestCapture() {
+        viewModelScope.launch {
+            val preview = ingestionManager.simulateCapture(SimulationScenario.CROSS_CHANNEL_DEDUP)
+            _uiState.update {
+                it.copy(
+                    statusMessage = if (preview != null) {
+                        "已模拟跨渠道去重抓账（合并来源 ${preview.transaction.mergedSources.size} 个）"
+                    } else {
+                        "模拟抓账未产生新记录"
+                    },
+                )
+            }
+        }
+    }
+
+    fun openEmailImportDialog() {
+        _uiState.update { it.copy(showEmailImportDialog = true) }
+    }
+
+    fun closeEmailImportDialog() {
+        _uiState.update { it.copy(showEmailImportDialog = false) }
+    }
+
+    fun importEmailSnippet(subject: String, body: String) {
+        viewModelScope.launch {
+            val events = emailBillParser.parseEmail(
+                subject = subject.ifBlank { "信用卡电子账单" },
+                body = body,
+                sender = "email-import",
+                timestampEpochMs = System.currentTimeMillis(),
+            )
+            val captured = ingestionManager.ingestExternalEvents(events)
+            _uiState.update {
+                it.copy(
+                    showEmailImportDialog = false,
+                    statusMessage = if (events.isEmpty()) {
+                        "未在邮件正文中识别到有效消费明细"
+                    } else {
+                        "邮件解析出 ${events.size} 条，成功入库待确认 $captured 笔"
+                    },
+                )
+            }
+        }
+    }
+
+    fun importCsvText(rawCsv: String) {
+        viewModelScope.launch {
+            val summary = csvImportHelper.importCsvContent(rawCsv)
+            _uiState.update {
+                it.copy(
+                    statusMessage = if (summary.importedCount > 0) {
+                        "已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）"
+                    } else {
+                        summary.errorSummary ?: "未导入任何有效记录"
+                    },
+                )
+            }
+        }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun clearLogs() {
+        viewModelScope.launch {
+            ledgerRepository.clearCaptureLogs()
+            _uiState.update { it.copy(statusMessage = "已清空捕获日志") }
+        }
+    }
+}

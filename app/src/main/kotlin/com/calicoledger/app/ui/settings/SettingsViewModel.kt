@@ -1,0 +1,302 @@
+package com.calicoledger.app.ui.settings
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import com.calicoledger.app.data.CsvImportHelper
+import com.calicoledger.app.data.SecretStore
+import com.calicoledger.app.data.ThemeMode
+import com.calicoledger.app.data.UserPreferences
+import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.app.work.FxRateSyncWorker
+import com.calicoledger.capture.base.CaptureCapabilitiesProvider
+import com.calicoledger.core.ai.AiConnectionTestResult
+import com.calicoledger.core.ai.AiEndpointConfig
+import com.calicoledger.core.ai.OpenAiClientFactory
+import com.calicoledger.core.ai.isLocalEndpoint
+import com.calicoledger.core.database.csv.DualCurrencyCsvCodec
+import com.calicoledger.core.database.repository.LedgerRepository
+import com.calicoledger.core.model.CurrencyCode
+import com.calicoledger.core.model.CurrencyRate
+import com.calicoledger.core.model.MoneyAmount
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class SettingsUiState(
+    val isStoreCompliant: Boolean = true,
+    val primaryCurrency: CurrencyCode = CurrencyCode.CNY,
+    val secondaryCurrency: CurrencyCode = CurrencyCode.HKD,
+    val monthlyBudgetMinor: Long = UserPreferences.DEFAULT_MONTHLY_BUDGET_MINOR,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    val currencyRates: List<CurrencyRate> = emptyList(),
+    val aiEnabled: Boolean = false,
+    val aiBaseUrlInput: String = UserPreferences.DEFAULT_AI_BASE_URL,
+    val aiModelInput: String = UserPreferences.DEFAULT_AI_MODEL,
+    val apiKeyInput: String = "",
+    val hasStoredApiKey: Boolean = false,
+    val discoveredModels: List<String> = emptyList(),
+    val isTestingConnection: Boolean = false,
+    val connectionTestMessage: String? = null,
+    val connectionTestSuccess: Boolean? = null,
+    val statusMessage: String? = null,
+)
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val ledgerRepository: LedgerRepository,
+    private val secretStore: SecretStore,
+    private val capabilitiesProvider: CaptureCapabilitiesProvider,
+    private val openAiClientFactory: OpenAiClientFactory,
+    private val dualCurrencyCsvCodec: DualCurrencyCsvCodec,
+    private val csvImportHelper: CsvImportHelper,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(
+        SettingsUiState(isStoreCompliant = capabilitiesProvider.isStoreCompliant),
+    )
+    val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val hasKey = secretStore.hasApiKey()
+            _uiState.update { it.copy(hasStoredApiKey = hasKey) }
+        }
+        viewModelScope.launch {
+            preferencesRepository.preferences.collect { prefs ->
+                _uiState.update { state ->
+                    state.copy(
+                        primaryCurrency = prefs.primaryCurrency,
+                        secondaryCurrency = prefs.secondaryCurrency,
+                        monthlyBudgetMinor = prefs.monthlyBudgetMinor,
+                        themeMode = prefs.themeMode,
+                        aiEnabled = prefs.aiConfig.enabled,
+                        aiBaseUrlInput = prefs.aiConfig.baseUrl,
+                        aiModelInput = prefs.aiConfig.model,
+                    )
+                }
+            }
+        }
+        viewModelScope.launch {
+            ledgerRepository.observeCurrencyRates().collect { rates ->
+                _uiState.update { it.copy(currencyRates = rates) }
+            }
+        }
+    }
+
+    fun setPrimaryCurrency(currency: CurrencyCode) {
+        viewModelScope.launch {
+            preferencesRepository.setPrimaryCurrency(currency)
+            _uiState.update { it.copy(statusMessage = "主币种已切换为 ${currency.code}（历史交易金额快照保持不变）") }
+        }
+    }
+
+    fun setSecondaryCurrency(currency: CurrencyCode) {
+        viewModelScope.launch {
+            preferencesRepository.setSecondaryCurrency(currency)
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        viewModelScope.launch {
+            preferencesRepository.setThemeMode(mode)
+        }
+    }
+
+    fun updateBudget(inputText: String) {
+        val parsed = MoneyAmount.parse(inputText, _uiState.value.primaryCurrency)
+        if (parsed == null || parsed.minorUnits <= 0L) {
+            _uiState.update { it.copy(statusMessage = "请输入有效的预算金额") }
+            return
+        }
+        viewModelScope.launch {
+            preferencesRepository.setMonthlyBudgetMinor(parsed.minorUnits)
+            _uiState.update { it.copy(statusMessage = "月度预算已更新为 ${parsed.toDisplayString()}") }
+        }
+    }
+
+    fun overrideRate(baseCurrency: CurrencyCode, quoteCurrency: CurrencyCode, rateText: String) {
+        val validated = CurrencyRate.parsePositiveRate(rateText)
+        if (validated == null) {
+            _uiState.update { it.copy(statusMessage = "汇率必须是大于 0 的数字") }
+            return
+        }
+        viewModelScope.launch {
+            ledgerRepository.upsertCurrencyRate(
+                CurrencyRate(
+                    baseCurrency = baseCurrency,
+                    quoteCurrency = quoteCurrency,
+                    rateDecimal = validated.stripTrailingZeros().toPlainString(),
+                    updatedAtEpochMs = System.currentTimeMillis(),
+                    isManualOverride = true,
+                ),
+            )
+            _uiState.update {
+                it.copy(statusMessage = "已手动锁定参考汇率 1 ${baseCurrency.code} = ${validated.stripTrailingZeros().toPlainString()} ${quoteCurrency.code}")
+            }
+        }
+    }
+
+    fun triggerFxRateRefresh() {
+        val request = OneTimeWorkRequestBuilder<FxRateSyncWorker>().build()
+        WorkManager.getInstance(context).enqueue(request)
+        _uiState.update { it.copy(statusMessage = "已发起参考汇率刷新任务（离线时自动保留本地缓存）") }
+    }
+
+    fun setAiEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(aiEnabled = enabled) }
+        saveAiConfigInternal(enabled = enabled)
+    }
+
+    fun updateAiBaseUrlInput(url: String) {
+        _uiState.update { it.copy(aiBaseUrlInput = url) }
+    }
+
+    fun updateAiModelInput(model: String) {
+        _uiState.update { it.copy(aiModelInput = model) }
+    }
+
+    fun updateApiKeyInput(key: String) {
+        _uiState.update { it.copy(apiKeyInput = key) }
+    }
+
+    fun saveAiSettings() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val newKey = state.apiKeyInput.trim()
+            if (newKey.isNotEmpty()) {
+                secretStore.setApiKey(newKey)
+            }
+            preferencesRepository.setAiConfig(
+                AiEndpointConfig(
+                    baseUrl = state.aiBaseUrlInput.trim(),
+                    model = state.aiModelInput.trim(),
+                    enabled = state.aiEnabled,
+                ),
+            )
+            val hasStored = secretStore.hasApiKey()
+            _uiState.update {
+                it.copy(
+                    apiKeyInput = "",
+                    hasStoredApiKey = hasStored,
+                    statusMessage = "AI 配置已保存（密钥已通过 Android Keystore 加密存储）",
+                )
+            }
+        }
+    }
+
+    fun clearStoredApiKey() {
+        viewModelScope.launch {
+            secretStore.setApiKey(null)
+            _uiState.update {
+                it.copy(
+                    apiKeyInput = "",
+                    hasStoredApiKey = false,
+                    statusMessage = "已清除加密存储的 API Key",
+                )
+            }
+        }
+    }
+
+    fun testAiConnection() {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val candidateKey = state.apiKeyInput.trim().takeIf { it.isNotEmpty() }
+                ?: secretStore.getApiKey()
+            val config = AiEndpointConfig(
+                baseUrl = state.aiBaseUrlInput.trim(),
+                model = state.aiModelInput.trim(),
+                enabled = true,
+            )
+
+            _uiState.update {
+                it.copy(
+                    isTestingConnection = true,
+                    connectionTestMessage = null,
+                    connectionTestSuccess = null,
+                )
+            }
+
+            when (val result = openAiClientFactory.testConnection(config, candidateKey)) {
+                is AiConnectionTestResult.Success -> {
+                    val autoSelectedModel = state.aiModelInput.ifBlank { result.models.firstOrNull().orEmpty() }
+                    _uiState.update {
+                        it.copy(
+                            isTestingConnection = false,
+                            discoveredModels = result.models,
+                            aiModelInput = autoSelectedModel,
+                            connectionTestSuccess = true,
+                            connectionTestMessage = "连接成功（${result.latencyMs}ms），发现 ${result.models.size} 个模型",
+                        )
+                    }
+                }
+
+                is AiConnectionTestResult.Failure -> {
+                    val hint = if (!isLocalEndpoint(config.baseUrl) && candidateKey.isNullOrBlank()) {
+                        "（公网地址需要填写 API Key）"
+                    } else {
+                        ""
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isTestingConnection = false,
+                            connectionTestSuccess = false,
+                            connectionTestMessage = "连接失败：${result.message}$hint",
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun buildExportCsv(): Pair<String, Int> {
+        val transactions = ledgerRepository.observeAllTransactions().first()
+        return dualCurrencyCsvCodec.export(transactions) to transactions.size
+    }
+
+    fun notifyExportDone(count: Int) {
+        _uiState.update { it.copy(statusMessage = "已导出标准双币 CSV 共 $count 笔（含完整 5 个币种列）") }
+    }
+
+    fun importCsvText(rawCsv: String) {
+        viewModelScope.launch {
+            val summary = csvImportHelper.importCsvContent(rawCsv)
+            _uiState.update {
+                it.copy(
+                    statusMessage = if (summary.importedCount > 0) {
+                        "已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）"
+                    } else {
+                        summary.errorSummary ?: "未导入任何有效记录"
+                    },
+                )
+            }
+        }
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    private fun saveAiConfigInternal(enabled: Boolean) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            preferencesRepository.setAiConfig(
+                AiEndpointConfig(
+                    baseUrl = state.aiBaseUrlInput.trim(),
+                    model = state.aiModelInput.trim(),
+                    enabled = enabled,
+                ),
+            )
+        }
+    }
+}

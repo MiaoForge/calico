@@ -1,5 +1,9 @@
 package com.calicoledger.app.ui
 
+import android.content.ActivityNotFoundException
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -7,17 +11,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ReceiptLong
@@ -39,15 +40,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.calicoledger.app.ui.capture.CaptureCenterScreen
+import com.calicoledger.app.ui.capture.CaptureCenterViewModel
+import com.calicoledger.app.ui.insights.AiInsightsViewModel
+import com.calicoledger.app.ui.insights.AiNotesScreen
+import com.calicoledger.app.ui.insights.MonthlyReportScreen
 import com.calicoledger.app.ui.ledger.AutoCaptureConfirmSheet
 import com.calicoledger.app.ui.ledger.LedgerScreen
 import com.calicoledger.app.ui.ledger.LedgerViewModel
 import com.calicoledger.app.ui.ledger.ManualAddTransactionSheet
 import com.calicoledger.app.ui.ledger.TransactionDetailSheet
+import com.calicoledger.app.ui.settings.SettingsScreen
+import com.calicoledger.app.ui.settings.SettingsViewModel
 import com.calicoledger.app.ui.theme.CalicoTheme
 
 enum class CalicoTab(val labelZh: String, val icon: ImageVector) {
@@ -60,58 +69,117 @@ enum class CalicoTab(val labelZh: String, val icon: ImageVector) {
 @Composable
 fun CalicoAppShell(
     ledgerViewModel: LedgerViewModel = hiltViewModel(),
+    aiInsightsViewModel: AiInsightsViewModel = hiltViewModel(),
+    captureCenterViewModel: CaptureCenterViewModel = hiltViewModel(),
+    settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val colors = CalicoTheme.colors
+    val context = LocalContext.current
     var currentTab by remember { mutableStateOf(CalicoTab.LEDGER) }
+
     val ledgerState by ledgerViewModel.uiState.collectAsState()
+    val aiState by aiInsightsViewModel.uiState.collectAsState()
+    val captureState by captureCenterViewModel.uiState.collectAsState()
+    val settingsState by settingsViewModel.uiState.collectAsState()
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(colors.canvas)
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        // Fixed-viewport content container (no outer full-page scroll)
-        Box(
+    Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
+        // Status bar inset handled once here; navigation bar inset handled solely by CalicoBottomDock.
+        Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
+                .fillMaxSize()
+                .statusBarsPadding(),
         ) {
-            when (currentTab) {
-                CalicoTab.LEDGER -> LedgerScreen(
-                    state = ledgerState,
-                    onSelectFilter = ledgerViewModel::selectFilter,
-                    onPetMascot = ledgerViewModel::petMascot,
-                    onSimulateCapture = ledgerViewModel::simulateNextCapture,
-                    onOpenPending = ledgerViewModel::openPendingTransaction,
-                    onOpenDetail = ledgerViewModel::openDetail,
-                    onOpenManualAdd = ledgerViewModel::openManualAdd,
-                    onLoadSampleData = ledgerViewModel::loadSampleTransactions,
-                )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            ) {
+                when (currentTab) {
+                    CalicoTab.LEDGER -> LedgerScreen(
+                        state = ledgerState,
+                        onSelectFilter = ledgerViewModel::selectFilter,
+                        onPetMascot = ledgerViewModel::petMascot,
+                        onSimulateCapture = ledgerViewModel::simulateNextCapture,
+                        onOpenPending = ledgerViewModel::openPendingTransaction,
+                        onOpenDetail = ledgerViewModel::openDetail,
+                        onOpenManualAdd = ledgerViewModel::openManualAdd,
+                        onLoadSampleData = ledgerViewModel::loadSampleTransactions,
+                    )
 
-                CalicoTab.AI_NOTES -> PlaceholderTabScreen(
-                    title = "三花的财务小纸条",
-                    subtitle = "AI 洞察、趋势图表与独立月度深度报告将在下一里程碑接入。",
-                )
+                    CalicoTab.AI_NOTES -> AiNotesScreen(
+                        state = aiState,
+                        onRefresh = aiInsightsViewModel::refreshMonthlyInsight,
+                        onQuestionInputChange = aiInsightsViewModel::updateQuestionInput,
+                        onSubmitQuestion = aiInsightsViewModel::askQuestion,
+                        onOpenMonthlyReport = aiInsightsViewModel::openMonthlyReport,
+                    )
 
-                CalicoTab.CAPTURE -> PlaceholderTabScreen(
-                    title = "三花的顺风耳",
-                    subtitle = "多渠道开关、权限引导与脱敏捕获日志将在下一里程碑接入。",
-                )
+                    CalicoTab.CAPTURE -> CaptureCenterScreen(
+                        state = captureState,
+                        onRefreshPermissions = captureCenterViewModel::refreshPermissions,
+                        onToggleChannel = captureCenterViewModel::setChannelEnabled,
+                        onRequestChannelSettings = { channel ->
+                            captureCenterViewModel.createSettingsIntent(channel)?.let { intent ->
+                                try {
+                                    context.startActivity(intent)
+                                } catch (_: ActivityNotFoundException) {
+                                    // Ignore on emulators/devices lacking that specific settings activity.
+                                }
+                            }
+                        },
+                        onSandboxInputChange = captureCenterViewModel::updateSandboxInput,
+                        onFillSandboxSample = captureCenterViewModel::fillSandboxSample,
+                        onTriggerTestCapture = captureCenterViewModel::triggerTestCapture,
+                        onOpenEmailImport = captureCenterViewModel::openEmailImportDialog,
+                        onCloseEmailImport = captureCenterViewModel::closeEmailImportDialog,
+                        onSubmitEmailSnippet = captureCenterViewModel::importEmailSnippet,
+                        onImportCsvText = captureCenterViewModel::importCsvText,
+                        onClearLogs = captureCenterViewModel::clearLogs,
+                        onDismissStatus = captureCenterViewModel::clearStatusMessage,
+                    )
 
-                CalicoTab.SETTINGS -> PlaceholderTabScreen(
-                    title = "设置",
-                    subtitle = "主副币种、参考汇率微调、本地/云端 AI 模型测试与 CSV 导入导出将在下一里程碑接入。",
-                )
+                    CalicoTab.SETTINGS -> SettingsScreen(
+                        state = settingsState,
+                        onSelectPrimaryCurrency = settingsViewModel::setPrimaryCurrency,
+                        onSelectSecondaryCurrency = settingsViewModel::setSecondaryCurrency,
+                        onUpdateBudget = settingsViewModel::updateBudget,
+                        onOverrideRate = settingsViewModel::overrideRate,
+                        onRefreshRates = settingsViewModel::triggerFxRateRefresh,
+                        onSelectThemeMode = settingsViewModel::setThemeMode,
+                        onToggleAiEnabled = settingsViewModel::setAiEnabled,
+                        onAiBaseUrlChange = settingsViewModel::updateAiBaseUrlInput,
+                        onAiModelChange = settingsViewModel::updateAiModelInput,
+                        onApiKeyChange = settingsViewModel::updateApiKeyInput,
+                        onSaveAiSettings = settingsViewModel::saveAiSettings,
+                        onClearApiKey = settingsViewModel::clearStoredApiKey,
+                        onTestConnection = settingsViewModel::testAiConnection,
+                        onBuildExportCsv = settingsViewModel::buildExportCsv,
+                        onExportDone = settingsViewModel::notifyExportDone,
+                        onImportCsvText = settingsViewModel::importCsvText,
+                        onDismissStatus = settingsViewModel::clearStatusMessage,
+                    )
+                }
             }
+
+            // Frozen 5-slot bottom navigation bar (no overlapping floating FAB)
+            CalicoBottomDock(
+                currentTab = currentTab,
+                onSelectTab = { currentTab = it },
+                onQuickAdd = ledgerViewModel::openManualAdd,
+            )
         }
 
-        // Frozen 5-slot bottom navigation bar (no overlapping floating FAB)
-        CalicoBottomDock(
-            currentTab = currentTab,
-            onSelectTab = { currentTab = it },
-            onQuickAdd = ledgerViewModel::openManualAdd,
-        )
+        // Full-page scrollable Monthly Report subpage slides in from the right.
+        AnimatedVisibility(
+            visible = aiState.showMonthlyReport,
+            enter = slideInHorizontally(initialOffsetX = { fullWidth -> fullWidth }),
+            exit = slideOutHorizontally(targetOffsetX = { fullWidth -> fullWidth }),
+        ) {
+            MonthlyReportScreen(
+                state = aiState,
+                onBack = aiInsightsViewModel::closeMonthlyReport,
+            )
+        }
     }
 
     ledgerState.activePendingPreview?.let { preview ->
@@ -245,34 +313,6 @@ private fun DockTabItem(
             fontSize = 10.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
             color = tint,
-        )
-    }
-}
-
-@Composable
-private fun PlaceholderTabScreen(
-    title: String,
-    subtitle: String,
-) {
-    val colors = CalicoTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = title,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = subtitle,
-            fontSize = 13.sp,
-            color = colors.textSecondary,
         )
     }
 }

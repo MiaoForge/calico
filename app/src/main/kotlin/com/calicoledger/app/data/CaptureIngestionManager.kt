@@ -70,6 +70,16 @@ class CaptureIngestionManager @Inject constructor(
         _latestPendingPreview.value = null
     }
 
+    suspend fun ingestExternalEvents(events: List<RawCaptureEvent>): Int {
+        var capturedCount = 0
+        for (event in events) {
+            if (processEvent(event, respectChannelToggle = false) != null) {
+                capturedCount++
+            }
+        }
+        return capturedCount
+    }
+
     suspend fun simulateCapture(scenario: SimulationScenario): PendingCapturePreview? {
         val now = System.currentTimeMillis()
         val idSuffix = UUID.randomUUID().toString().take(8)
