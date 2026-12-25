@@ -1,0 +1,67 @@
+{
+  "brand": {
+    "nameZh": "三花账本",
+    "nameEn": "Calico Ledger",
+    "packageId": "com.calicoledger.app",
+    "themeStyle": "Warm Calico Apricot, Oat-Cream & Cocoa"
+  },
+  "colors": {
+    "light": {
+      "canvas": "#FAF6F1",
+      "surface": "#FFFFFF",
+      "surfaceMuted": "#F3ECE4",
+      "borderHairline": "#EAE0D5",
+      "primary": "#E87A3E",
+      "primaryDark": "#C85A24",
+      "heroGradient": [
+        "#EF8A4C",
+        "#E06D32",
+        "#C85624"
+      ],
+      "textPrimary": "#2E231D",
+      "textSecondary": "#7C6A5E",
+      "textMuted": "#A29082"
+    },
+    "dark": {
+      "canvas": "#16110E",
+      "surface": "#221B17",
+      "surfaceMuted": "#2E251F",
+      "borderHairline": "rgba(255, 255, 255, 0.08)",
+      "primary": "#E87A3E",
+      "primaryLight": "#F08A4C",
+      "heroGradient": [
+        "#B54F1F",
+        "#CC612D",
+        "#DF7840"
+      ],
+      "textPrimary": "#FAF4EE",
+      "textSecondary": "#B5A395"
+    },
+    "semantic": {
+      "wechatPay": "#07C160",
+      "alipay": "#1677FF",
+      "income": "#10B981",
+      "alert": "#F43F5E"
+    }
+  },
+  "typography": {
+    "fontFamily": "Inter, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif",
+    "numerals": "tabular-nums"
+  },
+  "layoutRules": {
+    "mainTabsFixedViewport": true,
+    "innerScrollableContainers": [
+      "ledgerList",
+      "captureSources",
+      "settingsGroups"
+    ],
+    "fullPageScrollSubpages": [
+      "aiMonthlyReport"
+    ],
+    "bottomDockSlots": 5
+  },
+  "assets": {
+    "mascotMain": "assets/calico_mascot_main.jpg",
+    "mascotCheer": "assets/calico_mascot_cheer.jpg"
+  }
+}

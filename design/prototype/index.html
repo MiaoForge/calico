@@ -1,0 +1,2065 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>三花账本 Calico Ledger — 暖系多币种自动记账原型</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      background: radial-gradient(circle at top left, #FFF4E6 0%, #FAF6F1 52%, #F5ECE2 100%);
+      color: #2E231D;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .inner-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: rgba(232, 122, 62, 0.25) transparent;
+    }
+    .inner-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .inner-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .inner-scroll::-webkit-scrollbar-thumb {
+      background: rgba(232, 122, 62, 0.25);
+      border-radius: 999px;
+    }
+    .inner-scroll::-webkit-scrollbar-thumb:hover {
+      background: rgba(232, 122, 62, 0.48);
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* Fresh Periwinkle-Sky Hero Card */
+    .hero-sky {
+      background: linear-gradient(135deg, #EF8A4C 0%, #E06D32 54%, #C85624 100%);
+    }
+
+    /* Cozy Dark Mode */
+    .phone-dark {
+      background: #16110E !important;
+      color: #F5EDE6 !important;
+    }
+    .phone-dark .surface-card {
+      background: #221B17 !important;
+      border-color: rgba(255, 255, 255, 0.07) !important;
+    }
+    .phone-dark .surface-muted {
+      background: #2E251F !important;
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    .phone-dark .text-main {
+      color: #FAF4EE !important;
+    }
+    .phone-dark .text-sub {
+      color: #B5A395 !important;
+    }
+    .phone-dark .border-hairline {
+      border-color: rgba(255, 255, 255, 0.07) !important;
+    }
+    .phone-dark .nav-dock {
+      background: rgba(28, 22, 18, 0.95) !important;
+      border-color: rgba(255, 255, 255, 0.08) !important;
+    }
+    .phone-dark .hero-sky {
+      background: linear-gradient(135deg, #B54F1F 0%, #CC612D 55%, #DF7840 100%);
+    }
+
+    .sheet-enter {
+      animation: slideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0.7; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .page-slide-in {
+      animation: slideLeft 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+    @keyframes slideLeft {
+      from { transform: translateX(100%); }
+      to { transform: translateX(0); }
+    }
+    .fade-in {
+      animation: fadeIn 0.2s ease-out forwards;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(4px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    .mascot-float {
+      animation: mochiBob 3.2s ease-in-out infinite;
+    }
+    @keyframes mochiBob {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-3px); }
+    }
+    .mascot-pop {
+      animation: mochiPop 0.35s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    @keyframes mochiPop {
+      0% { transform: scale(1); }
+      45% { transform: scale(1.16) rotate(-5deg); }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+    .pulse-dot {
+      animation: pulseRing 2.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes pulseRing {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.3); }
+    }
+    .toggle-track {
+      transition: background-color 0.2s ease;
+    }
+    .toggle-thumb {
+      transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row items-center lg:items-start justify-center gap-7 p-3 sm:p-6">
+
+  <!-- Left / Main: Android Phone Prototype -->
+  <div id="phone-shell" class="w-full max-w-[396px] bg-[#FAF6F1] rounded-[42px] shadow-[0_28px_70px_-18px_rgba(30,41,82,0.22),0_0_0_1px_rgba(15,23,42,0.05)] border-[9px] border-[#2E231D] overflow-hidden relative flex flex-col h-[796px] max-h-[93vh] shrink-0 transition-colors duration-300">
+
+    <!-- Status Bar -->
+    <div class="px-6 pt-3 pb-1.5 flex items-center justify-between text-[12px] font-semibold select-none shrink-0 z-20 text-main">
+      <span id="status-time" class="tabular-nums tracking-tight">14:12</span>
+      <div class="w-24 h-[18px] bg-[#2E231D] rounded-full mx-auto"></div>
+      <div class="flex items-center gap-1.5 opacity-85">
+        <i data-lucide="wifi" class="w-3.5 h-3.5"></i>
+        <i data-lucide="signal" class="w-3.5 h-3.5"></i>
+        <span class="text-[11px] tabular-nums">92%</span>
+      </div>
+    </div>
+
+    <!-- Fixed Single-Screen Viewport (NO OUTER PAGE SCROLL) -->
+    <div id="screen-container" class="flex-1 min-h-0 overflow-hidden relative">
+
+      <!-- ==================== TAB 1: 账单首页 (LEDGER — FRESH PALETTE + DUAL CURRENCY) ==================== -->
+      <section id="tab-ledger" class="h-full flex flex-col px-4 pt-1 pb-2.5 gap-2.5 overflow-hidden">
+        <!-- Brand Header -->
+        <div class="flex items-center justify-between shrink-0">
+          <div class="flex items-center gap-2">
+            <img src="../assets/calico_mascot_main.jpg" alt="小三花" class="w-8 h-8 rounded-full object-cover ring-2 ring-[#E87A3E]/20 shadow-sm" />
+            <div class="flex items-center gap-1.5">
+              <span class="text-[16px] font-bold tracking-tight text-main leading-none">三花账本</span>
+              <span id="header-status-pill" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#E87A3E]/10 text-[#E87A3E]">
+                <span class="w-1.5 h-1.5 rounded-full bg-[#E87A3E] pulse-dot"></span>
+                <span id="header-status-text">三花值班中</span>
+              </span>
+            </div>
+          </div>
+          <button id="btn-quick-sim-hkd" title="模拟港币消费自动换算" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#E87A3E] hover:bg-[#C85A24] active:scale-95 text-white text-[11px] font-medium shadow-sm shadow-[#E87A3E]/25 transition">
+            <i data-lucide="zap" class="w-3 h-3 text-amber-200"></i>
+            模拟抓账
+          </button>
+        </div>
+
+        <!-- Luminous Periwinkle-Sky Hero Card with Dual Currency Display -->
+        <div class="hero-sky text-white rounded-[28px] p-4 shadow-[0_14px_30px_-10px_rgba(75,107,251,0.45)] shrink-0 relative overflow-hidden">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[11px] font-medium text-white/85">12月总支出</span>
+                <span id="hero-currency-pair" class="px-2 py-0.5 rounded-full bg-white/15 text-white text-[9px] font-semibold tracking-wide">CNY · HKD 双币</span>
+              </div>
+              <!-- Primary Currency Amount -->
+              <div class="mt-1.5 flex items-baseline gap-0.5 tabular-nums tracking-tight">
+                <span id="hero-primary-sym" class="text-lg font-medium text-white/85 mr-0.5">¥</span>
+                <span id="hero-total-int" class="text-[31px] leading-none font-bold text-white">6,580</span>
+                <span id="hero-total-dec" class="text-lg font-medium text-white/75">.60</span>
+              </div>
+              <!-- Secondary Currency Equivalent Pill -->
+              <div class="mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-[11px] font-medium text-white/95 tabular-nums">
+                <i data-lucide="arrow-left-right" class="w-3 h-3 text-amber-200"></i>
+                <span id="hero-secondary-total">折合 HK$7,114.16</span>
+              </div>
+            </div>
+
+            <!-- Interactive Mascot Badge -->
+            <button id="btn-pet-mochi" type="button" title="撸撸小三花" class="relative shrink-0 group focus:outline-none">
+              <div class="w-14 h-14 rounded-[20px] bg-white/20 backdrop-blur-sm p-1 border border-white/30 shadow-sm group-active:scale-90 transition">
+                <img id="hero-mochi-img" src="../assets/calico_mascot_main.jpg" alt="三花猫吉祥物" class="w-full h-full rounded-[15px] object-cover mascot-float" />
+              </div>
+              <span class="absolute -bottom-1 -right-1 text-[9px] bg-amber-300 text-[#2E231D] font-bold px-1.5 rounded-full shadow">戳我</span>
+            </button>
+          </div>
+
+          <!-- Dynamic Cute Mood Whisper -->
+          <div class="mt-2.5 px-2.5 py-1.5 rounded-2xl bg-white/12 backdrop-blur-sm border border-white/15 text-[11px] text-white/95 flex items-center gap-1.5">
+            <span class="text-amber-200 shrink-0">✦</span>
+            <span id="hero-mochi-whisper" class="truncate">钱包鼓鼓的，今天也值得一杯好喝的～</span>
+          </div>
+
+          <!-- Budget Bar -->
+          <div class="mt-2.5">
+            <div class="flex items-center justify-between text-[11px] mb-1 tabular-nums">
+              <span id="hero-budget-left" class="font-medium text-white">还能花 ¥3,419.40</span>
+              <span id="hero-budget-total" class="text-white/75">月预算 ¥10,000</span>
+            </div>
+            <div class="w-full h-1.5 bg-black/15 rounded-full overflow-hidden">
+              <div id="hero-budget-bar" class="h-full bg-gradient-to-r from-amber-200 via-white to-white rounded-full transition-all duration-500" style="width: 65.8%"></div>
+            </div>
+          </div>
+
+          <!-- Compact Sub-stats -->
+          <div class="mt-2.5 pt-2 border-t border-white/15 grid grid-cols-2 gap-3 text-[11px] tabular-nums">
+            <div class="flex items-center justify-between">
+              <span class="text-white/75">参考汇率</span>
+              <span id="hero-fx-rate" class="font-semibold text-white">1 HKD ≈ 0.925 CNY</span>
+            </div>
+            <div class="border-l border-white/15 pl-3 flex items-center justify-between">
+              <span class="text-white/75">日均花销</span>
+              <span id="hero-daily-avg" class="font-semibold text-white">¥263.22</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Soft Pill Category Filters -->
+        <div id="ledger-filter-bar" class="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0 py-0.5">
+          <button data-cat="全部" class="filter-chip px-3 py-1 rounded-full text-[11px] font-semibold bg-[#E87A3E] text-white shrink-0 transition shadow-sm shadow-[#E87A3E]/20">全部</button>
+          <button data-cat="餐饮" class="filter-chip px-3 py-1 rounded-full text-[11px] font-medium surface-card text-sub border border-hairline shrink-0 transition">干饭</button>
+          <button data-cat="交通" class="filter-chip px-3 py-1 rounded-full text-[11px] font-medium surface-card text-sub border border-hairline shrink-0 transition">出行</button>
+          <button data-cat="日用" class="filter-chip px-3 py-1 rounded-full text-[11px] font-medium surface-card text-sub border border-hairline shrink-0 transition">日用</button>
+          <button data-cat="购物" class="filter-chip px-3 py-1 rounded-full text-[11px] font-medium surface-card text-sub border border-hairline shrink-0 transition">买买买</button>
+          <button data-cat="订阅" class="filter-chip px-3 py-1 rounded-full text-[11px] font-medium surface-card text-sub border border-hairline shrink-0 transition">订阅</button>
+        </div>
+
+        <!-- Inner-Scrollable Ledger Box -->
+        <div class="flex-1 min-h-0 flex flex-col surface-card rounded-[26px] border border-hairline overflow-hidden shadow-[0_2px_12px_rgba(30,41,82,0.03)]">
+          <div class="px-4 py-2.5 border-b border-hairline flex items-center justify-between shrink-0">
+            <h2 class="text-xs font-bold text-main">最近账单</h2>
+            <span id="ledger-list-summary" class="text-[11px] font-medium text-sub tabular-nums">5 笔 · ¥698.30</span>
+          </div>
+          <div id="ledger-list" class="flex-1 min-h-0 overflow-y-auto inner-scroll px-2 py-1"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: AI 洞察 (SINGLE SCREEN + FULL REPORT JUMP) ==================== -->
+      <section id="tab-ai" class="hidden h-full flex flex-col px-4 pt-1 pb-2.5 gap-2.5 overflow-hidden">
+        <div class="flex items-center justify-between shrink-0">
+          <h1 class="text-[17px] font-bold tracking-tight text-main">三花的财务小纸条</h1>
+          <button id="btn-open-full-report-top" class="inline-flex items-center gap-1 text-[11px] font-semibold text-[#E87A3E] bg-[#E87A3E]/10 hover:bg-[#E87A3E]/15 px-2.5 py-1 rounded-full transition">
+            完整小报告
+            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- AI Summary Card -->
+        <div class="surface-card rounded-[26px] p-3.5 border border-[#E87A3E]/20 relative overflow-hidden shrink-0 shadow-[0_2px_10px_rgba(30,41,82,0.03)]">
+          <div class="absolute top-0 left-0 right-0 h-[3px] bg-gradient-to-r from-[#E87A3E] via-[#8B5CF6] to-[#FB923C]"></div>
+          <div class="flex items-center justify-between mb-2">
+            <div class="flex items-center gap-2">
+              <img src="../assets/calico_mascot_main.jpg" alt="小三花" class="w-6 h-6 rounded-full object-cover" />
+              <span class="text-xs font-bold text-main">12 月悄悄话复盘</span>
+            </div>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-400/15 text-amber-700 tabular-nums">省钱力 86 分</span>
+          </div>
+          <ul id="ai-review-bullets" class="space-y-1.5 text-[11px] text-sub leading-relaxed"></ul>
+          <button id="btn-open-full-report" class="mt-2.5 w-full py-2 rounded-2xl bg-[#E87A3E]/10 hover:bg-[#E87A3E]/15 text-[#E87A3E] text-[11px] font-semibold flex items-center justify-center gap-1 transition">
+            <span>拆开 12 月完整分析报告</span>
+            <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+
+        <!-- Single-Slot Interactive Chart Card -->
+        <div class="flex-1 min-h-0 surface-card rounded-[26px] p-3.5 border border-hairline flex flex-col overflow-hidden">
+          <div class="flex items-center justify-between mb-2 shrink-0">
+            <div class="inline-flex surface-muted p-0.5 rounded-xl">
+              <button id="chart-mode-trend" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-[#2E231D] shadow-sm transition">花销曲线</button>
+              <button id="chart-mode-cat" class="px-2.5 py-1 rounded-lg text-[11px] font-medium text-sub transition">钱去哪了</button>
+            </div>
+            <span id="ai-chart-metric" class="text-xs font-bold text-main tabular-nums">12月 ¥6,580.60</span>
+          </div>
+
+          <div id="ai-view-trend" class="flex-1 min-h-0 relative w-full">
+            <canvas id="trendChart"></canvas>
+          </div>
+
+          <div id="ai-view-cat" class="hidden flex-1 min-h-0 grid grid-cols-2 gap-3 items-center">
+            <div class="relative h-full max-h-[155px] w-full">
+              <canvas id="categoryChart"></canvas>
+            </div>
+            <div id="ai-category-legend" class="space-y-2 text-[11px] overflow-y-auto inner-scroll max-h-full pr-1 tabular-nums"></div>
+          </div>
+        </div>
+
+        <!-- Playful AI Chat Input -->
+        <div class="surface-card rounded-[24px] p-3 border border-hairline space-y-2 shrink-0">
+          <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button data-q="外币花了多少？" class="ai-quick-q px-2.5 py-1 rounded-full surface-muted hover:bg-[#E87A3E]/10 hover:text-[#E87A3E] text-[10px] font-medium text-sub shrink-0 transition">外币花了多少？</button>
+            <button data-q="有哪些自动续费？" class="ai-quick-q px-2.5 py-1 rounded-full surface-muted hover:bg-violet-500/10 hover:text-violet-600 text-[10px] font-medium text-sub shrink-0 transition">抓自动续费怪兽</button>
+            <button data-q="本月预算还剩多少？" class="ai-quick-q px-2.5 py-1 rounded-full surface-muted hover:bg-amber-400/15 hover:text-amber-700 text-[10px] font-medium text-sub shrink-0 transition">还能花多少？</button>
+          </div>
+          <div id="ai-chat-response" class="hidden max-h-[52px] overflow-y-auto inner-scroll rounded-2xl bg-[#E87A3E]/10 px-3 py-1.5 text-[11px] text-main leading-relaxed fade-in"></div>
+          <form id="ai-chat-form" class="flex items-center gap-2">
+            <input id="ai-chat-input" type="text" placeholder="撸撸小三花：这个月港币一共花了多少？" class="flex-1 surface-muted border border-hairline rounded-full px-3 py-1.5 text-[11px] text-main focus:outline-none focus:border-[#E87A3E]" />
+            <button type="submit" class="w-8 h-8 rounded-full bg-[#E87A3E] hover:bg-[#C85A24] text-white flex items-center justify-center shrink-0 transition">
+              <i data-lucide="arrow-up" class="w-3.5 h-3.5"></i>
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: 捕获通道与隐私 (CAPTURE) ==================== -->
+      <section id="tab-capture" class="hidden h-full flex flex-col px-4 pt-1 pb-2.5 gap-2.5 overflow-hidden">
+        <div class="flex items-center justify-between shrink-0">
+          <h1 class="text-[17px] font-bold tracking-tight text-main">三花的顺风耳</h1>
+          <span id="capture-flavor-badge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#E87A3E]/10 text-[#E87A3E]">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#E87A3E]"></span>
+            <span id="capture-flavor-text">全功能版 · 3/4</span>
+          </span>
+        </div>
+
+        <div class="flex-1 min-h-0 flex flex-col surface-card rounded-[26px] border border-hairline overflow-hidden">
+          <div class="px-4 py-2.5 border-b border-hairline flex items-center justify-between shrink-0">
+            <span class="text-xs font-bold text-main">自动盯账通道</span>
+            <span id="capture-active-count" class="text-[11px] text-sub tabular-nums">已开启 3/4</span>
+          </div>
+          <div class="flex-1 min-h-0 overflow-y-auto inner-scroll divide-y divide-slate-100/80 px-3.5">
+            <div class="py-3 flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-2xl bg-blue-500/10 text-blue-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="bell" class="w-4 h-4"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-main">系统通知监听</div>
+                  <div class="text-[10px] text-[#E87A3E] truncate mt-0.5" id="desc-notify">竖起耳朵听支付宝和银行弹窗</div>
+                </div>
+              </div>
+              <button data-toggle="notify" class="channel-toggle toggle-track w-10 h-5 rounded-full bg-[#E87A3E] p-0.5 flex items-center shrink-0">
+                <span class="toggle-thumb w-4 h-4 rounded-full bg-white shadow transform translate-x-5"></span>
+              </button>
+            </div>
+
+            <div id="card-accessibility" class="py-3 flex items-center justify-between gap-2.5 transition">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="scan-eye" class="w-4 h-4"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold text-main">无障碍页面识别</span>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-600 font-semibold">自用版</span>
+                  </div>
+                  <div class="text-[10px] text-sub truncate mt-0.5" id="desc-accessibility">盯紧微信/支付宝付款成功页</div>
+                </div>
+              </div>
+              <button data-toggle="accessibility" class="channel-toggle toggle-track w-10 h-5 rounded-full bg-[#E87A3E] p-0.5 flex items-center shrink-0">
+                <span class="toggle-thumb w-4 h-4 rounded-full bg-white shadow transform translate-x-5"></span>
+              </button>
+            </div>
+
+            <div id="card-sms" class="py-3 flex items-center justify-between gap-2.5 transition">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-2xl bg-violet-500/10 text-violet-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="message-square-text" class="w-4 h-4"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-xs font-semibold text-main">银行短信监听</span>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-600 font-semibold">自用版</span>
+                  </div>
+                  <div class="text-[10px] text-sub truncate mt-0.5" id="desc-sms">只看 955xx 与境外卡动账短信</div>
+                </div>
+              </div>
+              <button data-toggle="sms" class="channel-toggle toggle-track w-10 h-5 rounded-full bg-[#E87A3E] p-0.5 flex items-center shrink-0">
+                <span class="toggle-thumb w-4 h-4 rounded-full bg-white shadow transform translate-x-5"></span>
+              </button>
+            </div>
+
+            <div class="py-3 flex items-center justify-between gap-2.5">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <div class="w-9 h-9 rounded-2xl bg-sky-500/10 text-sky-600 flex items-center justify-center shrink-0">
+                  <i data-lucide="mail" class="w-4 h-4"></i>
+                </div>
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-main">邮箱账单同步</div>
+                  <div class="text-[10px] text-sub truncate mt-0.5">外币卡邮件实时抓账与月底对账</div>
+                </div>
+              </div>
+              <button data-toggle="email" class="channel-toggle toggle-track w-10 h-5 rounded-full bg-[#E7DDD2] p-0.5 flex items-center shrink-0">
+                <span class="toggle-thumb w-4 h-4 rounded-full bg-white shadow transform translate-x-0"></span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card rounded-[26px] p-3.5 border border-hairline space-y-2.5 shrink-0">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <div class="w-7 h-7 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center">
+                <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-main">本地隐私脱敏</div>
+                <div class="text-[10px] text-sub">给卡号和姓名戴上小墨镜，绝不外泄</div>
+              </div>
+            </div>
+            <button data-toggle="pii" class="channel-toggle toggle-track w-10 h-5 rounded-full bg-[#E87A3E] p-0.5 flex items-center shrink-0">
+              <span class="toggle-thumb w-4 h-4 rounded-full bg-white shadow transform translate-x-5"></span>
+            </button>
+          </div>
+
+          <div class="flex items-center justify-between pt-2.5 border-t border-hairline">
+            <div class="flex items-center gap-2.5">
+              <div class="w-7 h-7 rounded-xl bg-blue-500/10 text-blue-600 flex items-center justify-center">
+                <i data-lucide="git-merge" class="w-3.5 h-3.5"></i>
+              </div>
+              <div>
+                <div class="text-xs font-semibold text-main">多通道自动去重</div>
+                <div class="text-[10px] text-sub">2分钟内撞衫的账单，自动揉成一笔</div>
+              </div>
+            </div>
+            <button data-toggle="dedup" class="channel-toggle toggle-track w-10 h-5 rounded-full bg-[#E87A3E] p-0.5 flex items-center shrink-0">
+              <span class="toggle-thumb w-4 h-4 rounded-full bg-white shadow transform translate-x-5"></span>
+            </button>
+          </div>
+
+          <div class="pt-2.5 border-t border-hairline space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-main flex items-center gap-1.5">
+                <i data-lucide="cpu" class="w-3.5 h-3.5 text-[#E87A3E]"></i>
+                三花的 AI 大脑
+              </span>
+              <span id="ai-engine-badge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[#E87A3E]/10 text-[#E87A3E]">BYOK 端侧直连</span>
+            </div>
+            <select id="ai-engine-select" class="w-full surface-muted border border-hairline rounded-xl px-2.5 py-1.5 text-[11px] text-main focus:outline-none focus:border-[#E87A3E]">
+              <option value="byok">BYOK 自带 API Key（端侧直连）</option>
+              <option value="local">本地端侧量化小模型（完全离线）</option>
+              <option value="rules">仅本地正则规则引擎（零 AI 调用）</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: 设置与多币种配置 (SETTINGS) ==================== -->
+      <section id="tab-settings" class="hidden h-full flex flex-col px-4 pt-1 pb-2.5 gap-2.5 overflow-hidden">
+        <div class="flex items-center justify-between shrink-0">
+          <h1 class="text-[17px] font-bold tracking-tight text-main">小金库设置</h1>
+          <span class="text-[10px] font-mono px-2 py-0.5 rounded-full surface-muted text-sub">v1.0.0</span>
+        </div>
+
+        <!-- Periwinkle-Sky Status Card -->
+        <div class="hero-sky text-white rounded-[26px] p-4 shrink-0 relative overflow-hidden">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-3">
+              <img src="../assets/calico_mascot_main.jpg" alt="小三花" class="w-11 h-11 rounded-2xl object-cover border border-white/30" />
+              <div>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-sm font-bold">三花的小金库</span>
+                  <span class="text-[9px] font-mono px-1.5 py-0.5 rounded bg-white/20 text-white">AES-256</span>
+                </div>
+                <div id="settings-flavor-desc" class="text-[11px] text-white/80 mt-0.5">personalFull · 4通道全权限构建</div>
+              </div>
+            </div>
+          </div>
+          <div class="mt-3 pt-2.5 border-t border-white/15 flex items-center justify-between text-[11px]">
+            <span class="text-white/85 tabular-nums">已守护 <strong id="settings-tx-count" class="text-white">5</strong> 笔近期账单</span>
+            <button id="btn-jump-capture" class="text-amber-200 hover:text-white font-medium flex items-center gap-0.5">
+              管理顺风耳
+              <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+        </div>
+
+        <!-- Inner-Scrollable Grouped Settings Card -->
+        <div class="flex-1 min-h-0 surface-card rounded-[26px] border border-hairline overflow-hidden flex flex-col">
+          <div class="flex-1 min-h-0 overflow-y-auto inner-scroll divide-y divide-slate-100/80 px-4">
+
+            <!-- Group 0: 多币种与汇率 (NEW!) -->
+            <div class="py-3 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <span class="text-[10px] font-semibold text-sub uppercase tracking-wider">多币种与自动换算</span>
+                <span id="settings-fx-badge" class="text-[10px] font-medium text-[#E87A3E] tabular-nums">1 HKD = 0.925 CNY</span>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5">
+                <div class="surface-muted rounded-2xl p-2.5 border border-hairline">
+                  <label class="block text-[10px] text-sub mb-1">主货币（汇总核算）</label>
+                  <select id="select-primary-currency" class="w-full bg-transparent text-xs font-bold text-main focus:outline-none">
+                    <option value="CNY">CNY · 人民币 (¥)</option>
+                    <option value="HKD">HKD · 港币 (HK$)</option>
+                    <option value="USD">USD · 美元 ($)</option>
+                    <option value="JPY">JPY · 日元 (J¥)</option>
+                    <option value="EUR">EUR · 欧元 (€)</option>
+                  </select>
+                </div>
+                <div class="surface-muted rounded-2xl p-2.5 border border-hairline">
+                  <label class="block text-[10px] text-sub mb-1">副货币（双重展示）</label>
+                  <select id="select-secondary-currency" class="w-full bg-transparent text-xs font-bold text-main focus:outline-none">
+                    <option value="HKD" selected>HKD · 港币 (HK$)</option>
+                    <option value="CNY">CNY · 人民币 (¥)</option>
+                    <option value="USD">USD · 美元 ($)</option>
+                    <option value="JPY">JPY · 日元 (J¥)</option>
+                    <option value="EUR">EUR · 欧元 (€)</option>
+                  </select>
+                </div>
+              </div>
+              <div class="text-[10px] text-sub leading-relaxed">
+                外币消费将完整保留原币金额，并自动按汇率换算为主货币，首页与单笔账单均支持双重展示。
+              </div>
+            </div>
+
+            <!-- Group 1: 财务与预算 -->
+            <div class="py-3 space-y-3">
+              <div class="text-[10px] font-semibold text-sub uppercase tracking-wider">财务与预算</div>
+
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 flex items-center justify-center shrink-0">
+                    <i data-lucide="wallet" class="w-4 h-4"></i>
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-main">月度零花预算</div>
+                    <div id="settings-budget-hint" class="text-[10px] text-sub truncate">按当前主货币 (CNY) 设定</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <input id="input-budget" type="number" value="10000" min="500" step="500" class="w-[74px] text-right surface-muted border border-hairline rounded-lg px-2 py-1 text-xs font-bold text-main tabular-nums focus:outline-none focus:border-[#E87A3E]" />
+                  <button id="btn-save-budget" class="px-2.5 py-1 rounded-lg bg-[#E87A3E] hover:bg-[#C85A24] text-white text-[11px] font-semibold transition">保存</button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-600 flex items-center justify-center">
+                    <i data-lucide="calendar" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold text-main">发薪/账单起始日</div>
+                    <div class="text-[10px] text-sub">对齐你的工资到账日</div>
+                  </div>
+                </div>
+                <select id="select-billing-day" class="surface-muted border border-hairline rounded-lg px-2 py-1 text-[11px] font-medium text-main focus:outline-none focus:border-[#E87A3E]">
+                  <option value="1">每月 1 日</option>
+                  <option value="10">每月 10 日</option>
+                  <option value="15">每月 15 日</option>
+                  <option value="25">每月 25 日</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Group 2: 交互与外观 -->
+            <div class="py-3 space-y-3">
+              <div class="text-[10px] font-semibold text-sub uppercase tracking-wider">交互与外观</div>
+
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center">
+                    <i data-lucide="timer" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold text-main">自动收进小金库</div>
+                    <div class="text-[10px] text-sub">捕获弹窗无操作自动入账</div>
+                  </div>
+                </div>
+                <select id="select-auto-confirm" class="surface-muted border border-hairline rounded-lg px-2 py-1 text-[11px] font-medium text-main focus:outline-none focus:border-[#E87A3E]">
+                  <option value="3">3 秒自动入账</option>
+                  <option value="5">5 秒自动入账</option>
+                  <option value="0">需手动点击</option>
+                </select>
+              </div>
+
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-xl bg-violet-500/10 text-violet-600 flex items-center justify-center">
+                    <i data-lucide="moon" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold text-main">晚安暗夜模式</div>
+                    <div class="text-[10px] text-sub">柔和低眩光，深夜查账不刺眼</div>
+                  </div>
+                </div>
+                <button id="btn-toggle-dark" class="toggle-track w-10 h-5 rounded-full bg-[#E7DDD2] p-0.5 flex items-center shrink-0">
+                  <span id="dark-toggle-thumb" class="toggle-thumb w-4 h-4 rounded-full bg-white shadow transform translate-x-0"></span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Group 3: 数据管理 -->
+            <div class="py-3 space-y-1.5">
+              <div class="text-[10px] font-semibold text-sub uppercase tracking-wider mb-1">数据管理</div>
+
+              <button id="btn-import-csv" class="w-full flex items-center justify-between py-2 px-2 rounded-xl hover:bg-slate-500/5 transition text-left">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                    <i data-lucide="file-up" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold text-main">导入微信 / 支付宝账单</div>
+                    <div class="text-[10px] text-sub">模拟一键喂给小三花 3 笔历史流水</div>
+                  </div>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-[#A29082]"></i>
+              </button>
+
+              <button id="btn-export-csv" class="w-full flex items-center justify-between py-2 px-2 rounded-xl hover:bg-slate-500/5 transition text-left">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-600 flex items-center justify-center">
+                    <i data-lucide="download" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold text-main">导出双币 CSV 账单</div>
+                    <div class="text-[10px] text-sub">同时保留原币金额与主币折算</div>
+                  </div>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-[#A29082]"></i>
+              </button>
+
+              <button id="btn-reset-data" class="w-full flex items-center justify-between py-2 px-2 rounded-xl hover:bg-rose-500/5 transition text-left">
+                <div class="flex items-center gap-2.5">
+                  <div class="w-8 h-8 rounded-xl bg-rose-500/10 text-rose-500 flex items-center justify-center">
+                    <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+                  </div>
+                  <div>
+                    <div class="text-xs font-semibold text-rose-500">重置演示数据</div>
+                    <div class="text-[10px] text-sub">恢复初始账单与汇率设置</div>
+                  </div>
+                </div>
+                <i data-lucide="chevron-right" class="w-4 h-4 text-rose-300"></i>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <!-- Bottom Navigation Dock -->
+    <nav class="nav-dock bg-white/95 backdrop-blur border-t border-hairline px-3 pt-2 pb-3.5 flex items-center justify-between shrink-0 z-20">
+      <button data-tab="ledger" class="nav-btn flex-1 flex flex-col items-center gap-0.5 text-[#E87A3E] font-semibold transition">
+        <i data-lucide="receipt-text" class="w-[19px] h-[19px]"></i>
+        <span class="text-[10px]">账单</span>
+      </button>
+      <button data-tab="ai" class="nav-btn flex-1 flex flex-col items-center gap-0.5 text-[#A29082] hover:text-[#6B584C] transition">
+        <i data-lucide="sparkles" class="w-[19px] h-[19px]"></i>
+        <span class="text-[10px]">小纸条</span>
+      </button>
+
+      <div class="px-1.5">
+        <button id="fab-manual-add" title="手动记一笔" class="w-12 h-9 rounded-2xl bg-[#E87A3E] hover:bg-[#C85A24] active:scale-95 text-white shadow-md shadow-[#E87A3E]/30 flex items-center justify-center transition">
+          <i data-lucide="plus" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <button data-tab="capture" class="nav-btn flex-1 flex flex-col items-center gap-0.5 text-[#A29082] hover:text-[#6B584C] transition">
+        <i data-lucide="radar" class="w-[19px] h-[19px]"></i>
+        <span class="text-[10px]">顺风耳</span>
+      </button>
+      <button data-tab="settings" class="nav-btn flex-1 flex flex-col items-center gap-0.5 text-[#A29082] hover:text-[#6B584C] transition">
+        <i data-lucide="settings" class="w-[19px] h-[19px]"></i>
+        <span class="text-[10px]">设置</span>
+      </button>
+    </nav>
+
+    <!-- ==================== SUB-PAGE: AI 深度月度报告 (FULL-PAGE SCROLLABLE) ==================== -->
+    <div id="subpage-ai-report" class="hidden absolute inset-0 z-30 bg-[#FAF6F1] flex flex-col page-slide-in">
+      <div class="surface-card border-b border-hairline px-4 pt-9 pb-3 flex items-center justify-between shrink-0">
+        <button id="btn-close-report" class="inline-flex items-center gap-1 text-xs font-semibold text-main hover:text-[#E87A3E] transition">
+          <i data-lucide="arrow-left" class="w-4 h-4"></i>
+          返回
+        </button>
+        <span class="text-sm font-bold text-main">12月三花深度小报告</span>
+        <button id="btn-share-report" class="text-xs font-semibold text-[#E87A3E] hover:underline">导出</button>
+      </div>
+
+      <div class="flex-1 min-h-0 overflow-y-auto inner-scroll px-4 py-4 space-y-4">
+        <div class="hero-sky text-white rounded-[28px] p-4 shadow-md">
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <img src="../assets/calico_mascot_cheer.jpg" alt="三花猫欢呼" class="w-12 h-12 rounded-2xl object-cover border border-white/30" />
+              <div>
+                <div class="text-[11px] text-white/80">2026年12月 · 省钱力评分</div>
+                <div class="text-2xl font-bold mt-0.5 tabular-nums">86 <span class="text-xs font-normal text-white/75">/ 100</span></div>
+              </div>
+            </div>
+            <div class="text-right">
+              <div class="text-[10px] text-white/80">本月总计</div>
+              <div id="report-total-expense" class="text-base font-bold mt-0.5 text-amber-200 tabular-nums">¥6,580.60</div>
+              <div id="report-total-secondary" class="text-[10px] text-white/80 tabular-nums">≈ HK$7,114.16</div>
+            </div>
+          </div>
+          <p class="mt-3 pt-2.5 border-t border-white/15 text-xs text-white/90 leading-relaxed">
+            这个月超棒呀！多币种账单已自动统一折算为主货币，干饭花销比上月少了 12%，关掉 2 个自动续费小怪兽还能每月再省 ¥68 哦～
+          </p>
+        </div>
+
+        <div class="surface-card rounded-[26px] p-4 border border-hairline">
+          <div class="flex items-center justify-between mb-3">
+            <span class="text-sm font-bold text-main">近 6 个月花销曲线</span>
+            <span class="text-[11px] text-[#E87A3E] font-semibold tabular-nums">按主货币折算</span>
+          </div>
+          <div class="relative h-44 w-full">
+            <canvas id="reportTrendChart"></canvas>
+          </div>
+        </div>
+
+        <div class="surface-card rounded-[26px] p-4 border border-hairline space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-main">钱都花去哪儿了</span>
+            <span id="report-cat-total" class="text-xs font-semibold text-sub tabular-nums">¥6,580.60</span>
+          </div>
+          <div class="relative h-40 w-full">
+            <canvas id="reportCategoryChart"></canvas>
+          </div>
+          <div id="report-cat-rows" class="divide-y divide-slate-100/80 text-xs pt-1 tabular-nums"></div>
+        </div>
+
+        <div class="surface-card rounded-[26px] p-4 border border-hairline space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-sm font-bold text-main flex items-center gap-1.5">
+              <i data-lucide="repeat" class="w-4 h-4 text-amber-500"></i>
+              抓到的自动续费小怪兽
+            </span>
+            <span class="text-[11px] font-semibold text-[#E87A3E] tabular-nums">关掉省 ¥68/月</span>
+          </div>
+          <div class="space-y-2 text-xs">
+            <div class="p-3 rounded-2xl surface-muted flex items-center justify-between">
+              <div>
+                <div class="font-semibold text-main">视频平台 VIP 自动续费</div>
+                <div class="text-[10px] text-sub mt-0.5">连扣 3 个月 · 最近很少打开看哦</div>
+              </div>
+              <div class="text-right tabular-nums">
+                <div class="font-bold text-main">¥25/月</div>
+                <span class="text-[10px] text-amber-600 font-medium">建议放生</span>
+              </div>
+            </div>
+            <div class="p-3 rounded-2xl surface-muted flex items-center justify-between">
+              <div>
+                <div class="font-semibold text-main">云盘超级会员包月</div>
+                <div class="text-[10px] text-sub mt-0.5">支付宝免密扣款 · 每月 18 日</div>
+              </div>
+              <div class="text-right tabular-nums">
+                <div class="font-bold text-main">¥43/月</div>
+                <span class="text-[10px] text-amber-600 font-medium">建议降档</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== OVERLAY 1: CUTE AUTO-CAPTURE BOTTOM SHEET (WITH FX CONVERSION) ==================== -->
+    <div id="capture-overlay" class="hidden absolute inset-0 z-40 flex flex-col justify-end">
+      <div id="sim-pay-bg" class="absolute inset-0 bg-[#EDEDED] flex flex-col items-center pt-16 px-6 transition-all duration-300">
+        <div id="sim-pay-icon-wrap" class="w-16 h-16 rounded-full bg-[#07C160] text-white flex items-center justify-center shadow-md mb-4">
+          <i data-lucide="check" class="w-9 h-9 stroke-[3]"></i>
+        </div>
+        <div id="sim-pay-title" class="text-lg font-bold text-[#3D2F27]">微信支付成功</div>
+        <div id="sim-pay-amount" class="text-4xl font-semibold text-[#2E231D] mt-3 tracking-tight tabular-nums">HK$128.00</div>
+        <div id="sim-pay-merchant" class="text-sm text-[#847164] mt-1.5">翠华茶餐厅 (中环店)</div>
+        <div id="sim-pay-detecting" class="mt-8 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 shadow-sm text-xs font-medium text-[#E87A3E]">
+          <span class="w-2 h-2 rounded-full bg-[#E87A3E] pulse-dot"></span>
+          小三花正在叼账并自动换算汇率...
+        </div>
+      </div>
+
+      <div id="capture-sheet" class="hidden relative z-10 bg-white rounded-t-[32px] shadow-[0_-12px_40px_rgba(30,41,82,0.22)] px-5 pt-3 pb-6 sheet-enter text-[#2E231D]">
+        <div class="w-10 h-1 bg-[#E7DDD2] rounded-full mx-auto mb-2.5"></div>
+
+        <div class="flex flex-col items-center text-center">
+          <img src="../assets/calico_mascot_cheer.jpg" alt="小三花抓住账单啦" class="w-16 h-16 rounded-[22px] object-cover shadow-sm ring-2 ring-orange-100 mb-2 mascot-float" />
+          <div class="text-sm font-bold text-[#2E231D]">咻！小三花帮你叼回一笔消费啦</div>
+          <div id="sheet-ai-badge" class="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E87A3E]/10 text-[#E87A3E] text-[10px] font-semibold">
+            <i data-lucide="sparkles" class="w-3 h-3"></i>
+            <span id="sheet-ai-badge-text">自动识别外币 · 已换算为主货币</span>
+          </div>
+          <!-- Dual Amount Display in Capture Sheet -->
+          <div id="sheet-amount" class="text-3xl font-bold text-[#2E231D] mt-2 tabular-nums tracking-tight">¥118.40</div>
+          <div id="sheet-orig-amount" class="hidden mt-0.5 text-xs font-semibold text-[#E87A3E] bg-[#E87A3E]/8 px-2.5 py-0.5 rounded-full tabular-nums">原币 HK$128.00 · 实时汇率 0.925</div>
+        </div>
+
+        <div class="mt-3.5 bg-[#FAF6F1] rounded-2xl p-3.5 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-[#A29082]">商户</span>
+            <span id="sheet-merchant" class="font-semibold text-[#2E231D]">翠华茶餐厅 (中环店)</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-[#A29082]">分类</span>
+            <div id="sheet-cat-chips" class="flex items-center gap-1 flex-wrap justify-end"></div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-[#A29082]">账户</span>
+            <span id="sheet-account" class="font-medium text-[#524137]">招商银行多币种卡 (8842)</span>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-[#A29082]">来源</span>
+            <span id="sheet-source" class="font-semibold text-[#E87A3E]">微信支付 + 招行通知</span>
+          </div>
+          <div class="pt-2 border-t border-[#EAE0D5]/80">
+            <button id="btn-toggle-raw" type="button" class="text-[11px] text-[#E87A3E] font-medium flex items-center gap-1 hover:underline">
+              <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+              偷看戴上墨镜（脱敏）后的文本
+            </button>
+            <div id="sheet-raw-box" class="hidden mt-1.5 p-2 rounded-xl bg-slate-900 text-sky-300 font-mono text-[10px] leading-relaxed break-all"></div>
+          </div>
+        </div>
+
+        <div class="mt-4 grid grid-cols-2 gap-3">
+          <button id="btn-sheet-cancel" class="py-2.5 rounded-full bg-[#F3ECE4] text-[#6B584C] text-xs font-semibold hover:bg-[#E7DDD2] transition">放过这笔</button>
+          <button id="btn-sheet-confirm" class="py-2.5 rounded-full bg-[#E87A3E] hover:bg-[#C85A24] text-white text-xs font-semibold shadow-sm transition">收进小金库 (3s)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== OVERLAY 2: TRANSACTION DETAIL SHEET ==================== -->
+    <div id="detail-modal" class="hidden absolute inset-0 z-40 bg-slate-900/45 backdrop-blur-[2px] flex items-end">
+      <div class="w-full bg-white rounded-t-[30px] p-5 pb-7 sheet-enter space-y-4 text-[#2E231D]">
+        <div class="w-10 h-1 bg-[#E7DDD2] rounded-full mx-auto"></div>
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div id="detail-merchant" class="text-base font-bold text-[#2E231D]">翠华茶餐厅</div>
+            <div id="detail-meta" class="text-[11px] text-[#A29082] mt-0.5">12:15 · 招商银行(8842)</div>
+          </div>
+          <div class="text-right tabular-nums">
+            <div id="detail-amount" class="text-xl font-bold text-[#2E231D]">-¥118.40</div>
+            <div id="detail-orig" class="hidden text-[11px] font-semibold text-[#E87A3E]">原币 HK$128.00</div>
+          </div>
+        </div>
+
+        <div class="bg-[#FAF6F1] rounded-2xl p-3.5 space-y-2.5 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="text-[#A29082]">换个分类</span>
+            <div id="detail-cat-chips" class="flex items-center gap-1 flex-wrap justify-end"></div>
+          </div>
+          <div class="flex items-center justify-between">
+            <span class="text-[#A29082]">捕获来源</span>
+            <span id="detail-source" class="font-semibold text-[#E87A3E]">微信支付</span>
+          </div>
+          <div id="detail-fx-row" class="hidden flex items-center justify-between">
+            <span class="text-[#A29082]">入账汇率</span>
+            <span id="detail-fx-val" class="font-medium text-[#524137] tabular-nums">1 HKD = 0.925 CNY</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <button id="btn-detail-delete" class="py-2.5 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold transition">删掉这笔</button>
+          <button id="btn-detail-close" class="py-2.5 rounded-full bg-[#E87A3E] hover:bg-[#C85A24] text-white text-xs font-semibold transition">好哒</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== OVERLAY 3: MANUAL ADD MODAL (MULTI-CURRENCY) ==================== -->
+    <div id="manual-modal" class="hidden absolute inset-0 z-40 bg-slate-900/45 backdrop-blur-[2px] flex items-end">
+      <div class="w-full bg-white rounded-t-[30px] p-5 pb-7 sheet-enter space-y-3.5 text-[#2E231D]">
+        <div class="w-10 h-1 bg-[#E7DDD2] rounded-full mx-auto"></div>
+        <div class="flex items-center justify-between">
+          <h3 class="text-base font-bold text-[#2E231D]">手动记一笔（支持外币）</h3>
+          <button id="btn-close-manual" class="text-[#A29082] hover:text-[#6B584C]">
+            <i data-lucide="x" class="w-5 h-5"></i>
+          </button>
+        </div>
+        <form id="manual-form" class="space-y-3 text-xs">
+          <div class="grid grid-cols-3 gap-2">
+            <div class="col-span-1">
+              <label class="block text-[#847164] mb-1">币种</label>
+              <select id="manual-currency" class="w-full bg-[#FAF6F1] border border-[#EAE0D5] rounded-2xl px-2.5 py-2.5 text-xs font-bold focus:outline-none focus:border-[#E87A3E]">
+                <option value="CNY">CNY ¥</option>
+                <option value="HKD">HKD HK$</option>
+                <option value="USD">USD $</option>
+                <option value="JPY">JPY J¥</option>
+                <option value="EUR">EUR €</option>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="block text-[#847164] mb-1">消费金额</label>
+              <input id="manual-amount" type="number" step="0.01" min="0.01" required placeholder="例如 128.00" class="w-full bg-[#FAF6F1] border border-[#EAE0D5] rounded-2xl px-3.5 py-2 text-base font-bold tabular-nums focus:outline-none focus:border-[#E87A3E]" />
+            </div>
+          </div>
+          <div id="manual-fx-preview" class="hidden px-3 py-1.5 rounded-xl bg-[#E87A3E]/8 text-[#E87A3E] text-[11px] font-medium tabular-nums"></div>
+          <div>
+            <label class="block text-[#847164] mb-1">买了啥 / 商户</label>
+            <input id="manual-merchant" type="text" required placeholder="例如 香港茶餐厅 / 盒马鲜生" class="w-full bg-[#FAF6F1] border border-[#EAE0D5] rounded-2xl px-3.5 py-2.5 text-xs focus:outline-none focus:border-[#E87A3E]" />
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[#847164] mb-1">分类</label>
+              <select id="manual-cat" class="w-full bg-[#FAF6F1] border border-[#EAE0D5] rounded-2xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#E87A3E]">
+                <option value="餐饮">餐饮 (干饭)</option>
+                <option value="交通">交通 (出行)</option>
+                <option value="日用">日用</option>
+                <option value="购物">购物 (买买买)</option>
+                <option value="订阅">订阅</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[#847164] mb-1">支付方式</label>
+              <select id="manual-source" class="w-full bg-[#FAF6F1] border border-[#EAE0D5] rounded-2xl px-3 py-2.5 text-xs focus:outline-none focus:border-[#E87A3E]">
+                <option value="微信支付">微信支付</option>
+                <option value="支付宝">支付宝</option>
+                <option value="多币种信用卡">多币种信用卡</option>
+                <option value="八达通">八达通</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="w-full py-3 rounded-full bg-[#E87A3E] hover:bg-[#C85A24] text-white text-xs font-bold shadow-sm transition">收进小金库</button>
+        </form>
+      </div>
+    </div>
+
+    <!-- In-Phone Toast -->
+    <div id="phone-toast" class="hidden absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-[#2E231D]/95 text-white text-[11px] font-medium px-4 py-2 rounded-full shadow-lg whitespace-nowrap fade-in"></div>
+  </div>
+
+  <!-- Right Panel: Simulator Control Deck -->
+  <aside class="w-full max-w-[396px] lg:max-w-[335px] space-y-4">
+    <div class="bg-white/95 backdrop-blur rounded-[28px] p-5 shadow-[0_10px_30px_-12px_rgba(30,41,82,0.08)] border border-[#EAE0D5]/80 space-y-4">
+      <div>
+        <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#E87A3E]/10 text-[#E87A3E] text-[11px] font-semibold mb-1.5">
+          <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+          三花账本 Calico Ledger · 双币演示台
+        </div>
+        <h2 class="text-base font-bold text-[#2E231D]">体验多币种自动捕获与换算</h2>
+        <p class="text-xs text-[#847164] mt-1 leading-relaxed">
+          点击下方模拟港币或人民币支付，自动保留原币金额并折算为主货币；去「设置」可自由切换主/副货币（如 CNY ↔ HKD）。
+        </p>
+      </div>
+
+      <div class="space-y-2">
+        <button id="sim-btn-hkd" class="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-[#E87A3E]/8 hover:bg-[#E87A3E]/12 border border-[#E87A3E]/20 text-left transition active:scale-[0.98]">
+          <div>
+            <div class="text-xs font-bold text-[#2E231D] flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#E87A3E]"></span>
+              模拟港币消费 · 翠华茶餐厅
+            </div>
+            <div class="text-[11px] text-[#847164] mt-0.5">保留 HKD 原币 + 自动折算 CNY</div>
+          </div>
+          <span class="text-sm font-bold text-[#E87A3E] tabular-nums">HK$128</span>
+        </button>
+
+        <button id="sim-btn-wechat" class="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-[#07C160]/10 hover:bg-[#07C160]/15 border border-[#07C160]/20 text-left transition active:scale-[0.98]">
+          <div>
+            <div class="text-xs font-bold text-[#2E231D] flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#07C160]"></span>
+              模拟微信支付 · 瑞幸咖啡
+            </div>
+            <div class="text-[11px] text-[#847164] mt-0.5">无障碍 + 招行通知双通道去重</div>
+          </div>
+          <span class="text-sm font-bold text-[#07C160] tabular-nums">¥32.00</span>
+        </button>
+
+        <button id="sim-btn-alipay" class="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-sky-50 hover:bg-sky-100/80 border border-sky-200/60 text-left transition active:scale-[0.98]">
+          <div>
+            <div class="text-xs font-bold text-[#2E231D] flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-sky-500"></span>
+              模拟支付宝付款 · 海底捞
+            </div>
+            <div class="text-[11px] text-[#847164] mt-0.5">系统通知监听（合规版可用）</div>
+          </div>
+          <span class="text-sm font-bold text-sky-600 tabular-nums">¥218.00</span>
+        </button>
+
+        <button id="sim-btn-sms" class="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-violet-50 hover:bg-violet-100/80 border border-violet-200/60 text-left transition active:scale-[0.98]">
+          <div>
+            <div class="text-xs font-bold text-[#2E231D] flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-violet-500"></span>
+              模拟美元短信 · Apple Store
+            </div>
+            <div class="text-[11px] text-[#847164] mt-0.5">境外卡短信 + USD 自动折算</div>
+          </div>
+          <span class="text-sm font-bold text-violet-600 tabular-nums">$99.00</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="bg-white/95 backdrop-blur rounded-[28px] p-5 shadow-[0_10px_30px_-12px_rgba(30,41,82,0.08)] border border-[#EAE0D5]/80 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-[#2E231D]">Build Flavor 切换</h3>
+        <span class="text-[10px] font-mono bg-[#F3ECE4] text-[#6B584C] px-2 py-0.5 rounded">Gradle</span>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5 p-1 bg-[#F3ECE4] rounded-2xl">
+        <button id="flavor-personal" class="py-2 rounded-xl text-xs font-bold bg-white text-[#E87A3E] shadow-sm transition">个人全功能版</button>
+        <button id="flavor-store" class="py-2 rounded-xl text-xs font-semibold text-[#847164] hover:text-[#524137] transition">商店合规版</button>
+      </div>
+    </div>
+  </aside>
+
+  <script>
+    (function () {
+      // Reference FX rates relative to 1 CNY
+      const CURRENCIES = {
+        CNY: { symbol: '¥', name: '人民币', rateToCNY: 1.0 },
+        HKD: { symbol: 'HK$', name: '港币', rateToCNY: 0.925 },
+        USD: { symbol: '$', name: '美元', rateToCNY: 7.24 },
+        JPY: { symbol: 'J¥', name: '日元', rateToCNY: 0.047 },
+        EUR: { symbol: '€', name: '欧元', rateToCNY: 7.85 }
+      };
+
+      function convertCurrency(amount, fromCur, toCur) {
+        if (fromCur === toCur) return amount;
+        const inCNY = amount * (CURRENCIES[fromCur]?.rateToCNY || 1);
+        return inCNY / (CURRENCIES[toCur]?.rateToCNY || 1);
+      }
+
+      function getFxRate(fromCur, toCur) {
+        return convertCurrency(1, fromCur, toCur);
+      }
+
+      function formatCurrency(amount, cur) {
+        const sym = CURRENCIES[cur]?.symbol || '¥';
+        const digits = cur === 'JPY' ? 0 : 2;
+        return sym + Number(amount).toLocaleString('zh-CN', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+      }
+
+      const initialTransactions = [
+        { id: 't1', merchant: '翠华茶餐厅 (中环店)', amount: 128.00, currency: 'HKD', category: '餐饮', source: '微信支付·境外', account: '招行多币种(8842)', dateGroup: '今天 · 12月25日', time: '12:15', dedup: true },
+        { id: 't2', merchant: '瑞幸咖啡 (科技园店)', amount: 32.00, currency: 'CNY', category: '餐饮', source: '微信支付', account: '招商银行(8842)', dateGroup: '今天 · 12月25日', time: '08:45', dedup: false },
+        { id: 't3', merchant: '山姆会员商店', amount: 386.40, currency: 'CNY', category: '日用', source: '招行卡·已去重', account: '招商银行(8842)', dateGroup: '今天 · 12月25日', time: '11:20', dedup: true },
+        { id: 't4', merchant: '港铁八达通充值', amount: 100.00, currency: 'HKD', category: '交通', source: '支付宝', account: '余额宝', dateGroup: '昨天 · 12月24日', time: '17:30', dedup: false },
+        { id: 't5', merchant: 'iCloud+ / 视频会员自动续费', amount: 68.00, currency: 'CNY', category: '订阅', source: '支付宝', account: '花呗', dateGroup: '昨天 · 12月24日', time: '09:00', dedup: false }
+      ];
+
+      // Historical earlier-in-month baseline in CNY
+      const BASE_DEC_HISTORICAL_CNY = 5882.30;
+
+      const mochiQuotes = [
+        '喵呜～港币人民币我都帮你算得明明白白！',
+        '省下一杯冻柠茶，离财务自由又近了一步～',
+        '不管刷哪种外币，小三花都会保留原币并自动换算哦！',
+        '滴滴！月底记得拆开我的财务小纸条看看～'
+      ];
+
+      const state = {
+        activeTab: 'ledger',
+        activeFilter: '全部',
+        aiChartMode: 'trend',
+        flavor: 'personal',
+        darkMode: false,
+        primaryCurrency: 'CNY',
+        secondaryCurrency: 'HKD',
+        budgetCNY: 10000,
+        billingDay: 1,
+        autoConfirmSec: 3,
+        quoteIdx: 0,
+        channels: {
+          notify: true,
+          accessibility: true,
+          sms: true,
+          email: false,
+          pii: true,
+          dedup: true
+        },
+        aiEngine: 'byok',
+        transactions: JSON.parse(JSON.stringify(initialTransactions)),
+        pendingCapture: null,
+        selectedDetailId: null,
+        countdownTimer: null,
+        countdownSec: 3
+      };
+
+      const categoryStyles = {
+        '餐饮': { color: '#FB923C', icon: 'coffee', bg: 'bg-orange-500/10 text-orange-500' },
+        '购物': { color: '#F43F5E', icon: 'shopping-bag', bg: 'bg-rose-500/10 text-rose-500' },
+        '日用': { color: '#10B981', icon: 'shopping-cart', bg: 'bg-emerald-500/10 text-emerald-600' },
+        '交通': { color: '#3B82F6', icon: 'train-front', bg: 'bg-blue-500/10 text-blue-600' },
+        '订阅': { color: '#8B5CF6', icon: 'repeat', bg: 'bg-violet-500/10 text-violet-600' }
+      };
+
+      let trendChartInstance = null;
+      let categoryChartInstance = null;
+      let reportTrendChartInstance = null;
+      let reportCategoryChartInstance = null;
+
+      function getTotalDecInPrimary() {
+        const base = convertCurrency(BASE_DEC_HISTORICAL_CNY, 'CNY', state.primaryCurrency);
+        const listSum = state.transactions.reduce((acc, t) => acc + convertCurrency(t.amount, t.currency, state.primaryCurrency), 0);
+        return base + listSum;
+      }
+
+      function getBudgetInPrimary() {
+        return convertCurrency(state.budgetCNY, 'CNY', state.primaryCurrency);
+      }
+
+      function showToast(msg) {
+        const toast = document.getElementById('phone-toast');
+        toast.textContent = msg;
+        toast.classList.remove('hidden');
+        clearTimeout(toast._timer);
+        toast._timer = setTimeout(() => toast.classList.add('hidden'), 2400);
+      }
+
+      function switchTab(tabName) {
+        document.getElementById('subpage-ai-report').classList.add('hidden');
+        state.activeTab = tabName;
+        ['ledger', 'ai', 'capture', 'settings'].forEach(t => {
+          document.getElementById('tab-' + t).classList.toggle('hidden', t !== tabName);
+        });
+
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+          const active = btn.dataset.tab === tabName;
+          btn.classList.toggle('text-[#E87A3E]', active);
+          btn.classList.toggle('font-semibold', active);
+          btn.classList.toggle('text-[#A29082]', !active);
+        });
+
+        if (tabName === 'ai') renderAICharts();
+        if (tabName === 'settings') renderCurrencySettingsUI();
+      }
+
+      function renderCurrencySettingsUI() {
+        document.getElementById('settings-tx-count').textContent = String(state.transactions.length);
+        document.getElementById('select-primary-currency').value = state.primaryCurrency;
+        document.getElementById('select-secondary-currency').value = state.secondaryCurrency;
+        const rate = getFxRate(state.secondaryCurrency, state.primaryCurrency);
+        document.getElementById('settings-fx-badge').textContent = `1 ${state.secondaryCurrency} = ${rate.toFixed(3)} ${state.primaryCurrency}`;
+        document.getElementById('settings-budget-hint').textContent = `按当前主货币 (${state.primaryCurrency}) 设定`;
+        document.getElementById('input-budget').value = Math.round(getBudgetInPrimary());
+      }
+
+      function renderLedger() {
+        const pCur = state.primaryCurrency;
+        const sCur = state.secondaryCurrency;
+        const totalPrimary = getTotalDecInPrimary();
+        const totalSecondary = convertCurrency(totalPrimary, pCur, sCur);
+        const budgetPrimary = getBudgetInPrimary();
+        const remaining = budgetPrimary - totalPrimary;
+        const pct = Math.min(100, Math.max(0, (totalPrimary / Math.max(1, budgetPrimary)) * 100));
+
+        // Hero Dual Currency Readouts
+        document.getElementById('hero-currency-pair').textContent = `${pCur} · ${sCur} 双币`;
+        document.getElementById('hero-primary-sym').textContent = CURRENCIES[pCur].symbol;
+        const [intPart, decPart] = totalPrimary.toFixed(pCur === 'JPY' ? 0 : 2).split('.');
+        document.getElementById('hero-total-int').textContent = Number(intPart).toLocaleString('zh-CN');
+        document.getElementById('hero-total-dec').textContent = decPart ? '.' + decPart : '';
+        document.getElementById('hero-secondary-total').textContent = `折合 ${formatCurrency(totalSecondary, sCur)}`;
+
+        const rate = getFxRate(sCur, pCur);
+        document.getElementById('hero-fx-rate').textContent = `1 ${sCur} ≈ ${rate.toFixed(3)} ${pCur}`;
+        document.getElementById('hero-daily-avg').textContent = formatCurrency(totalPrimary / 25, pCur);
+
+        const leftEl = document.getElementById('hero-budget-left');
+        const whisperEl = document.getElementById('hero-mochi-whisper');
+        if (remaining < 0) {
+          leftEl.textContent = '已超支 ' + formatCurrency(Math.abs(remaining), pCur);
+          leftEl.className = 'font-medium text-amber-200';
+          whisperEl.textContent = '呜呜预算告急啦，小三花帮你把购物袋系紧！';
+        } else if (pct >= 75) {
+          leftEl.textContent = '还能花 ' + formatCurrency(remaining, pCur);
+          leftEl.className = 'font-medium text-amber-100';
+          whisperEl.textContent = '滴滴！预算用过七成啦，接下来要省着点花哦～';
+        } else {
+          leftEl.textContent = '还能花 ' + formatCurrency(remaining, pCur);
+          leftEl.className = 'font-medium text-white';
+          whisperEl.textContent = '钱包鼓鼓的，今天也值得一杯好喝的～';
+        }
+
+        document.getElementById('hero-budget-total').textContent = '月预算 ' + formatCurrency(budgetPrimary, pCur);
+        const bar = document.getElementById('hero-budget-bar');
+        bar.style.width = pct.toFixed(1) + '%';
+        bar.className = 'h-full rounded-full transition-all duration-500 ' + (remaining < 0 ? 'bg-rose-300' : 'bg-gradient-to-r from-amber-200 via-white to-white');
+
+        const activeCount = getActiveChannelCount();
+        document.getElementById('header-status-text').textContent =
+          activeCount === 0 ? '三花打盹中' : (state.flavor === 'store' ? '合规值班中' : '三花值班中');
+
+        const filtered = state.activeFilter === '全部'
+          ? state.transactions
+          : state.transactions.filter(t => t.category === state.activeFilter);
+
+        const filteredSumPrimary = filtered.reduce((acc, t) => acc + convertCurrency(t.amount, t.currency, pCur), 0);
+        document.getElementById('ledger-list-summary').textContent = `${filtered.length} 笔 · ${formatCurrency(filteredSumPrimary, pCur)}`;
+        document.getElementById('settings-tx-count').textContent = String(state.transactions.length);
+
+        const listEl = document.getElementById('ledger-list');
+        if (filtered.length === 0) {
+          listEl.innerHTML = `<div class="p-8 text-center text-xs text-sub">空空如也～这个分类还没花钱呢！</div>`;
+        } else {
+          const groups = {};
+          filtered.forEach(t => {
+            const g = t.dateGroup || '今天 · 12月25日';
+            if (!groups[g]) groups[g] = [];
+            groups[g].push(t);
+          });
+
+          listEl.innerHTML = Object.entries(groups).map(([dateLabel, items]) => {
+            const groupSum = items.reduce((s, x) => s + convertCurrency(x.amount, x.currency, pCur), 0);
+            const rowsHtml = items.map(t => {
+              const st = categoryStyles[t.category] || { icon: 'receipt', bg: 'bg-slate-500/10 text-[#847164]' };
+              const convertedPrimary = convertCurrency(t.amount, t.currency, pCur);
+              const isForeign = t.currency !== pCur;
+              const sourceClass = t.dedup
+                ? 'bg-[#E87A3E]/10 text-[#E87A3E]'
+                : 'surface-muted text-sub';
+              const origCurrencyHtml = isForeign
+                ? `<div class="text-[10px] font-semibold text-[#E87A3E] mt-0.5 tabular-nums">原币 ${formatCurrency(t.amount, t.currency)}</div>`
+                : `<div class="text-[10px] text-sub mt-0.5">${t.category}</div>`;
+              const foreignPill = isForeign
+                ? `<span class="text-[9px] px-1.5 py-0.5 rounded bg-amber-400/15 text-amber-700 font-bold">${t.currency}</span>`
+                : '';
+
+              return `
+                <button type="button" data-tx-id="${t.id}" class="tx-row w-full px-2.5 py-2.5 rounded-2xl flex items-center justify-between gap-2.5 hover:bg-slate-500/5 active:scale-[0.99] transition text-left">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <div class="w-9 h-9 rounded-2xl ${st.bg} flex items-center justify-center shrink-0">
+                      <i data-lucide="${st.icon}" class="w-4 h-4"></i>
+                    </div>
+                    <div class="min-w-0">
+                      <div class="text-[13px] font-semibold text-main truncate">${t.merchant}</div>
+                      <div class="flex items-center gap-1 mt-0.5 flex-wrap">
+                        <span class="text-[10px] text-sub tabular-nums">${t.time}</span>
+                        ${foreignPill}
+                        <span class="text-[10px] px-1.5 py-0.5 rounded-md ${sourceClass} font-medium">${t.source}</span>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="text-[13px] font-bold text-main tabular-nums">-${formatCurrency(convertedPrimary, pCur)}</div>
+                    ${origCurrencyHtml}
+                  </div>
+                </button>
+              `;
+            }).join('');
+
+            return `
+              <div class="mb-1.5">
+                <div class="px-2.5 pt-2 pb-1 flex items-center justify-between text-[10px] font-semibold text-sub">
+                  <span>${dateLabel}</span>
+                  <span class="tabular-nums">共 ${formatCurrency(groupSum, pCur)}</span>
+                </div>
+                <div class="space-y-0.5">${rowsHtml}</div>
+              </div>
+            `;
+          }).join('');
+        }
+        lucide.createIcons();
+      }
+
+      function openTxDetail(id) {
+        const tx = state.transactions.find(t => t.id === id);
+        if (!tx) return;
+        state.selectedDetailId = id;
+        const pCur = state.primaryCurrency;
+        const converted = convertCurrency(tx.amount, tx.currency, pCur);
+        const isForeign = tx.currency !== pCur;
+
+        document.getElementById('detail-merchant').textContent = tx.merchant;
+        document.getElementById('detail-meta').textContent = `${tx.dateGroup || '今天'} ${tx.time} · ${tx.account}`;
+        document.getElementById('detail-amount').textContent = '-' + formatCurrency(converted, pCur);
+        document.getElementById('detail-source').textContent = tx.source;
+
+        const origEl = document.getElementById('detail-orig');
+        const fxRow = document.getElementById('detail-fx-row');
+        if (isForeign) {
+          origEl.textContent = `原币 ${formatCurrency(tx.amount, tx.currency)}`;
+          origEl.classList.remove('hidden');
+          const r = getFxRate(tx.currency, pCur);
+          document.getElementById('detail-fx-val').textContent = `1 ${tx.currency} = ${r.toFixed(3)} ${pCur}`;
+          fxRow.classList.remove('hidden');
+        } else {
+          origEl.classList.add('hidden');
+          fxRow.classList.add('hidden');
+        }
+
+        const container = document.getElementById('detail-cat-chips');
+        container.innerHTML = Object.keys(categoryStyles).map(c => {
+          const active = tx.category === c;
+          return `<button type="button" data-detail-cat="${c}" class="detail-cat-btn px-2.5 py-0.5 rounded-full text-[11px] font-medium transition ${active ? 'bg-[#E87A3E] text-white' : 'bg-white border border-[#EAE0D5] text-[#6B584C]'}">${c}</button>`;
+        }).join('');
+
+        document.getElementById('detail-modal').classList.remove('hidden');
+      }
+
+      function getActiveChannelCount() {
+        let count = 0;
+        if (state.channels.notify) count++;
+        if (state.flavor === 'personal' && state.channels.accessibility) count++;
+        if (state.flavor === 'personal' && state.channels.sms) count++;
+        if (state.channels.email) count++;
+        return count;
+      }
+
+      function renderCaptureSettings() {
+        const isStore = state.flavor === 'store';
+        const activeCount = getActiveChannelCount();
+        const maxCount = isStore ? 2 : 4;
+
+        document.getElementById('capture-flavor-text').textContent = isStore
+          ? `合规版 · ${activeCount}/${maxCount}`
+          : `全功能版 · ${activeCount}/${maxCount}`;
+        document.getElementById('capture-active-count').textContent = `已开启 ${activeCount}/${maxCount}`;
+
+        document.getElementById('card-accessibility').classList.toggle('opacity-45', isStore);
+        document.getElementById('card-sms').classList.toggle('opacity-45', isStore);
+        document.getElementById('desc-accessibility').textContent = isStore ? '商店合规版已收起该高敏权限' : '盯紧微信/支付宝付款成功页';
+        document.getElementById('desc-sms').textContent = isStore ? '商店合规版已收起该高敏权限' : '只看 955xx 与境外卡动账短信';
+
+        document.querySelectorAll('.channel-toggle').forEach(btn => {
+          const key = btn.dataset.toggle;
+          const isLocked = isStore && (key === 'accessibility' || key === 'sms');
+          const on = !isLocked && state.channels[key];
+          btn.classList.toggle('bg-[#E87A3E]', on);
+          btn.classList.toggle('bg-[#E7DDD2]', !on);
+          const thumb = btn.querySelector('.toggle-thumb');
+          thumb.classList.toggle('translate-x-5', on);
+          thumb.classList.toggle('translate-x-0', !on);
+        });
+
+        const fp = document.getElementById('flavor-personal');
+        const fs = document.getElementById('flavor-store');
+        if (!isStore) {
+          fp.className = 'py-2 rounded-xl text-xs font-bold bg-white text-[#E87A3E] shadow-sm transition';
+          fs.className = 'py-2 rounded-xl text-xs font-semibold text-[#847164] hover:text-[#524137] transition';
+          document.getElementById('settings-flavor-desc').textContent = 'personalFull · 4通道全权限构建';
+        } else {
+          fs.className = 'py-2 rounded-xl text-xs font-bold bg-white text-violet-600 shadow-sm transition';
+          fp.className = 'py-2 rounded-xl text-xs font-semibold text-[#847164] hover:text-[#524137] transition';
+          document.getElementById('settings-flavor-desc').textContent = 'storeCompliant · 商店合规精简构建';
+        }
+      }
+
+      function computeCategoryTotalsInPrimary() {
+        const pCur = state.primaryCurrency;
+        const totals = {
+          '餐饮': convertCurrency(2050.00, 'CNY', pCur),
+          '购物': convertCurrency(1680.00, 'CNY', pCur),
+          '日用': convertCurrency(910.00, 'CNY', pCur),
+          '交通': convertCurrency(740.30, 'CNY', pCur),
+          '订阅': convertCurrency(502.00, 'CNY', pCur)
+        };
+        state.transactions.forEach(t => {
+          totals[t.category] = (totals[t.category] || 0) + convertCurrency(t.amount, t.currency, pCur);
+        });
+        return totals;
+      }
+
+      function setAIChartMode(mode) {
+        state.aiChartMode = mode;
+        const tb = document.getElementById('chart-mode-trend');
+        const cb = document.getElementById('chart-mode-cat');
+        document.getElementById('ai-view-trend').classList.toggle('hidden', mode !== 'trend');
+        document.getElementById('ai-view-cat').classList.toggle('hidden', mode !== 'cat');
+        if (mode === 'trend') {
+          tb.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-[#2E231D] shadow-sm transition';
+          cb.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium text-sub transition';
+        } else {
+          cb.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white text-[#2E231D] shadow-sm transition';
+          tb.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium text-sub transition';
+        }
+        renderAICharts();
+      }
+
+      function renderAICharts() {
+        const pCur = state.primaryCurrency;
+        const total = getTotalDecInPrimary();
+        const catTotals = computeCategoryTotalsInPrimary();
+        const remaining = getBudgetInPrimary() - total;
+        const sortedCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
+        const topCat = sortedCats[0];
+        const foreignTxs = state.transactions.filter(t => t.currency !== pCur);
+
+        document.getElementById('ai-chart-metric').textContent = '12月 ' + formatCurrency(total, pCur);
+        document.getElementById('ai-review-bullets').innerHTML = `
+          <li class="flex items-start gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-[#E87A3E] mt-1.5 shrink-0"></span>
+            <span>本月花得最多的是<strong class="text-main">${topCat[0]}</strong>（${formatCurrency(topCat[1], pCur)}），小金库${remaining >= 0 ? '还能花 ' + formatCurrency(remaining, pCur) : '已超支 ' + formatCurrency(Math.abs(remaining), pCur)}！</span>
+          </li>
+          <li class="flex items-start gap-1.5">
+            <span class="w-1.5 h-1.5 rounded-full bg-amber-400 mt-1.5 shrink-0"></span>
+            <span>检测到 <strong class="text-main">${foreignTxs.length} 笔外币消费</strong> 已自动按汇率折算为 ${pCur}，另有 2 项低频自动续费可省 ¥68/月。</span>
+          </li>
+        `;
+
+        document.getElementById('ai-category-legend').innerHTML = sortedCats.map(([name, val]) => {
+          const pct = Math.round((val / Math.max(1, total)) * 100);
+          return `
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-1.5">
+                <span class="w-2.5 h-2.5 rounded-full" style="background:${categoryStyles[name]?.color || '#B5A395'}"></span>
+                <span class="text-sub">${name}</span>
+              </div>
+              <span class="font-semibold text-main">${pct}%</span>
+            </div>
+          `;
+        }).join('');
+
+        const gridColor = state.darkMode ? 'rgba(255,255,255,0.06)' : '#F5EDE6';
+        const tickColor = state.darkMode ? '#B5A395' : '#7C6A5E';
+        const sym = CURRENCIES[pCur].symbol;
+
+        if (state.aiChartMode === 'trend') {
+          const ctx = document.getElementById('trendChart').getContext('2d');
+          if (trendChartInstance) trendChartInstance.destroy();
+          const grad = ctx.createLinearGradient(0, 0, 0, 160);
+          grad.addColorStop(0, 'rgba(232, 122, 62, 0.25)');
+          grad.addColorStop(1, 'rgba(75, 107, 251, 0.0)');
+          const hist = [5240, 6180, 4890, 7120, 5650].map(v => Math.round(convertCurrency(v, 'CNY', pCur)));
+          trendChartInstance = new Chart(ctx, {
+            type: 'line',
+            data: {
+              labels: ['7月', '8月', '9月', '10月', '11月', '12月'],
+              datasets: [{
+                data: [...hist, Math.round(total)],
+                borderColor: '#E87A3E',
+                borderWidth: 2.5,
+                backgroundColor: grad,
+                fill: true,
+                tension: 0.42,
+                pointRadius: 3.5,
+                pointBackgroundColor: '#E87A3E',
+                pointBorderColor: '#FFFFFF',
+                pointBorderWidth: 1.5
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { display: false } },
+              scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+                y: { grid: { color: gridColor }, ticks: { font: { size: 10 }, color: tickColor, callback: v => sym + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v) } }
+              }
+            }
+          });
+        } else {
+          const ctx = document.getElementById('categoryChart').getContext('2d');
+          if (categoryChartInstance) categoryChartInstance.destroy();
+          categoryChartInstance = new Chart(ctx, {
+            type: 'doughnut',
+            data: {
+              labels: sortedCats.map(c => c[0]),
+              datasets: [{
+                data: sortedCats.map(c => c[1]),
+                backgroundColor: sortedCats.map(c => categoryStyles[c[0]]?.color || '#B5A395'),
+                borderWidth: 2,
+                borderColor: state.darkMode ? '#221B17' : '#FFFFFF'
+              }]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              cutout: '68%',
+              plugins: { legend: { display: false } }
+            }
+          });
+        }
+      }
+
+      function openFullReport() {
+        const subpage = document.getElementById('subpage-ai-report');
+        subpage.classList.remove('hidden');
+        subpage.classList.toggle('bg-[#16110E]', state.darkMode);
+        subpage.classList.toggle('bg-[#FAF6F1]', !state.darkMode);
+
+        const pCur = state.primaryCurrency;
+        const sCur = state.secondaryCurrency;
+        const total = getTotalDecInPrimary();
+        const totalSec = convertCurrency(total, pCur, sCur);
+        const catTotals = computeCategoryTotalsInPrimary();
+        const sortedCats = Object.entries(catTotals).sort((a, b) => b[1] - a[1]);
+
+        document.getElementById('report-total-expense').textContent = formatCurrency(total, pCur);
+        document.getElementById('report-total-secondary').textContent = `≈ ${formatCurrency(totalSec, sCur)}`;
+        document.getElementById('report-cat-total').textContent = formatCurrency(total, pCur);
+
+        document.getElementById('report-cat-rows').innerHTML = sortedCats.map(([name, val]) => {
+          const pct = ((val / Math.max(1, total)) * 100).toFixed(1);
+          return `
+            <div class="py-2 flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full" style="background:${categoryStyles[name]?.color || '#B5A395'}"></span>
+                <span class="font-medium text-main">${name}</span>
+              </div>
+              <div class="flex items-center gap-3">
+                <span class="text-sub">${pct}%</span>
+                <span class="font-bold text-main w-24 text-right">${formatCurrency(val, pCur)}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        const gridColor = state.darkMode ? 'rgba(255,255,255,0.06)' : '#F5EDE6';
+        const tickColor = state.darkMode ? '#B5A395' : '#7C6A5E';
+        const sym = CURRENCIES[pCur].symbol;
+        const hist = [5240, 6180, 4890, 7120, 5650].map(v => Math.round(convertCurrency(v, 'CNY', pCur)));
+
+        const rtCtx = document.getElementById('reportTrendChart').getContext('2d');
+        if (reportTrendChartInstance) reportTrendChartInstance.destroy();
+        reportTrendChartInstance = new Chart(rtCtx, {
+          type: 'line',
+          data: {
+            labels: ['7月', '8月', '9月', '10月', '11月', '12月'],
+            datasets: [{
+              data: [...hist, Math.round(total)],
+              borderColor: '#E87A3E',
+              backgroundColor: 'rgba(75, 107, 251, 0.14)',
+              fill: true,
+              tension: 0.42,
+              pointRadius: 3.5,
+              pointBackgroundColor: '#E87A3E'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: { legend: { display: false } },
+            scales: {
+              x: { grid: { display: false }, ticks: { font: { size: 10 }, color: tickColor } },
+              y: { grid: { color: gridColor }, ticks: { font: { size: 10 }, color: tickColor, callback: v => sym + (v >= 1000 ? (v / 1000).toFixed(1) + 'k' : v) } }
+            }
+          }
+        });
+
+        const rcCtx = document.getElementById('reportCategoryChart').getContext('2d');
+        if (reportCategoryChartInstance) reportCategoryChartInstance.destroy();
+        reportCategoryChartInstance = new Chart(rcCtx, {
+          type: 'doughnut',
+          data: {
+            labels: sortedCats.map(c => c[0]),
+            datasets: [{
+              data: sortedCats.map(c => c[1]),
+              backgroundColor: sortedCats.map(c => categoryStyles[c[0]]?.color || '#B5A395'),
+              borderWidth: 2,
+              borderColor: state.darkMode ? '#221B17' : '#FFFFFF'
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            cutout: '66%',
+            plugins: { legend: { display: false } }
+          }
+        });
+        lucide.createIcons();
+      }
+
+      // ==================== AUTO-CAPTURE SIMULATION ====================
+      const simScenarios = {
+        hkd: {
+          title: '微信跨境支付成功',
+          bgColor: '#07C160',
+          merchant: '翠华茶餐厅 (中环店)',
+          amount: 128.00,
+          currency: 'HKD',
+          category: '餐饮',
+          account: '招商银行多币种卡 (8842)',
+          sourceFull: '微信支付 + 招行通知',
+          sourceSingle: '微信支付 (无障碍)',
+          requiresPrivilege: 'accessibility',
+          rawFull: '[微信支付] 向 翠华茶餐厅(中环店) 付款 HK$128.00 | [招行] 您尾号8842多币种卡消费港币128.00元',
+          rawSanitized: '[WECHAT_PAY] merchant="翠华茶餐厅(中环店)" amount=128.00 currency=HKD | [CMB] card=****8842'
+        },
+        wechat: {
+          title: '微信支付成功',
+          bgColor: '#07C160',
+          merchant: '瑞幸咖啡 (科技园店)',
+          amount: 32.00,
+          currency: 'CNY',
+          category: '餐饮',
+          account: '招商银行信用卡 (8842)',
+          sourceFull: '微信支付 + 招行通知',
+          sourceSingle: '微信支付 (无障碍)',
+          requiresPrivilege: 'accessibility',
+          rawFull: '[微信支付] 向 瑞幸咖啡(科技园店) 付款 32.00元 | [招行] 您尾号8842信用卡消费人民币32.00元，持卡人陈*',
+          rawSanitized: '[WECHAT_PAY] merchant="瑞幸咖啡(科技园店)" amount=32.00 currency=CNY | [CMB] card=****8842 user=[MASKED]'
+        },
+        alipay: {
+          title: '支付宝付款成功',
+          bgColor: '#1677FF',
+          merchant: '海底捞火锅 (南山店)',
+          amount: 218.00,
+          currency: 'CNY',
+          category: '餐饮',
+          account: '花呗',
+          sourceFull: '支付宝通知',
+          sourceSingle: '支付宝通知',
+          requiresPrivilege: 'notify',
+          rawFull: '[支付宝] 你已向海底捞火锅(南山店)付款218.00元，付款方式：花呗',
+          rawSanitized: '[ALIPAY_NOTIFY] merchant="海底捞火锅(南山店)" amount=218.00 currency=CNY account="花呗"'
+        },
+        sms: {
+          title: '收到境外消费动账短信',
+          bgColor: '#7C3AED',
+          merchant: 'Apple Store Online',
+          amount: 99.00,
+          currency: 'USD',
+          category: '购物',
+          account: '招行全币种 Visa (8842)',
+          sourceFull: '银行短信 (95555)',
+          sourceSingle: '银行短信 (95555)',
+          requiresPrivilege: 'sms',
+          rawFull: '【招商银行】陈先生，您尾号8842全币种卡在Apple Store消费美元99.00。',
+          rawSanitized: '[BANK_SMS] sender=95555 card=****8842 merchant="Apple Store" amount=99.00 currency=USD user=[MASKED]'
+        }
+      };
+
+      function triggerSimulation(type) {
+        const sc = simScenarios[type];
+        if (!sc) return;
+
+        if (state.flavor === 'store' && (sc.requiresPrivilege === 'accessibility' || sc.requiresPrivilege === 'sms')) {
+          showToast('商店合规版已收起该高敏通道哦');
+          switchTab('capture');
+          return;
+        }
+        if (!state.channels[sc.requiresPrivilege]) {
+          showToast('先去「顺风耳」打开对应通道吧～');
+          switchTab('capture');
+          return;
+        }
+
+        clearInterval(state.countdownTimer);
+        state.countdownTimer = null;
+
+        const now = new Date();
+        const hh = String(now.getHours()).padStart(2, '0');
+        const mm = String(now.getMinutes()).padStart(2, '0');
+
+        const isMerged = (type === 'wechat' || type === 'hkd') && state.channels.dedup && state.channels.notify;
+        state.pendingCapture = {
+          merchant: sc.merchant,
+          amount: sc.amount,
+          currency: sc.currency,
+          category: sc.category,
+          account: sc.account,
+          source: isMerged ? sc.sourceFull : sc.sourceSingle,
+          dedup: isMerged,
+          dateGroup: '今天 · 12月25日',
+          time: `${hh}:${mm}`
+        };
+
+        const overlay = document.getElementById('capture-overlay');
+        const payBg = document.getElementById('sim-pay-bg');
+        const sheet = document.getElementById('capture-sheet');
+
+        document.getElementById('sim-pay-icon-wrap').style.backgroundColor = sc.bgColor;
+        document.getElementById('sim-pay-title').textContent = sc.title;
+        document.getElementById('sim-pay-amount').textContent = formatCurrency(sc.amount, sc.currency);
+        document.getElementById('sim-pay-merchant').textContent = sc.merchant;
+        document.getElementById('sim-pay-detecting').classList.remove('hidden');
+
+        payBg.classList.remove('blur-[3px]', 'brightness-90');
+        sheet.classList.add('hidden');
+        overlay.classList.remove('hidden');
+
+        setTimeout(() => {
+          payBg.classList.add('blur-[3px]', 'brightness-90');
+          document.getElementById('sim-pay-detecting').classList.add('hidden');
+
+          const pCur = state.primaryCurrency;
+          const converted = convertCurrency(sc.amount, sc.currency, pCur);
+          const isForeign = sc.currency !== pCur;
+
+          document.getElementById('sheet-amount').textContent = formatCurrency(converted, pCur);
+          const origBadge = document.getElementById('sheet-orig-amount');
+          if (isForeign) {
+            const r = getFxRate(sc.currency, pCur);
+            origBadge.textContent = `原币 ${formatCurrency(sc.amount, sc.currency)} · 自动汇率 1 ${sc.currency} = ${r.toFixed(3)} ${pCur}`;
+            origBadge.classList.remove('hidden');
+          } else {
+            origBadge.classList.add('hidden');
+          }
+
+          document.getElementById('sheet-merchant').textContent = sc.merchant;
+          document.getElementById('sheet-account').textContent = sc.account;
+          document.getElementById('sheet-source').textContent = state.pendingCapture.source;
+          document.getElementById('sheet-ai-badge-text').textContent = isForeign
+            ? `外币自动换算 · ${isMerged ? '已合并通知去重' : '原币完整保留'}`
+            : (isMerged ? '三花施法去重 · 已合并招行通知' : '三花 AI 识别 · 自动归类完成');
+
+          const rawBox = document.getElementById('sheet-raw-box');
+          rawBox.classList.add('hidden');
+          rawBox.textContent = state.channels.pii ? sc.rawSanitized : sc.rawFull;
+
+          renderSheetCategoryChips();
+          sheet.classList.remove('hidden');
+          lucide.createIcons();
+
+          if (state.autoConfirmSec > 0) {
+            state.countdownSec = state.autoConfirmSec;
+            updateConfirmBtnText();
+            state.countdownTimer = setInterval(() => {
+              state.countdownSec--;
+              if (state.countdownSec <= 0) commitPendingCapture();
+              else updateConfirmBtnText();
+            }, 1000);
+          } else {
+            updateConfirmBtnText();
+          }
+        }, 780);
+      }
+
+      function renderSheetCategoryChips() {
+        const container = document.getElementById('sheet-cat-chips');
+        container.innerHTML = Object.keys(categoryStyles).map(c => {
+          const active = state.pendingCapture && state.pendingCapture.category === c;
+          return `<button type="button" data-sheet-cat="${c}" class="sheet-cat-btn px-2 py-0.5 rounded-full text-[11px] font-medium transition ${active ? 'bg-[#E87A3E] text-white' : 'bg-white border border-[#EAE0D5] text-[#6B584C]'}">${c}</button>`;
+        }).join('');
+      }
+
+      function updateConfirmBtnText() {
+        const btn = document.getElementById('btn-sheet-confirm');
+        btn.textContent = state.countdownTimer ? `收进小金库 (${state.countdownSec}s)` : '收进小金库';
+      }
+
+      function commitPendingCapture() {
+        clearInterval(state.countdownTimer);
+        state.countdownTimer = null;
+        if (!state.pendingCapture) return;
+        state.transactions.unshift({ id: 't_' + Date.now(), ...state.pendingCapture });
+        const merchant = state.pendingCapture.merchant;
+        state.pendingCapture = null;
+        document.getElementById('capture-overlay').classList.add('hidden');
+        renderLedger();
+        if (state.activeTab === 'ai') renderAICharts();
+        switchTab('ledger');
+        showToast(`叮咚！已把「${merchant}」收进小金库～`);
+      }
+
+      function cancelPendingCapture() {
+        clearInterval(state.countdownTimer);
+        state.countdownTimer = null;
+        state.pendingCapture = null;
+        document.getElementById('capture-overlay').classList.add('hidden');
+        showToast('好哒，已放过这笔消费');
+      }
+
+      function answerAIQuestion(q) {
+        const pCur = state.primaryCurrency;
+        const total = getTotalDecInPrimary();
+        const remaining = getBudgetInPrimary() - total;
+        let reply = '';
+
+        if (q.includes('外币') || q.includes('港币') || q.includes('HKD') || q.includes('美元')) {
+          const foreignList = state.transactions.filter(t => t.currency !== pCur);
+          const fSum = foreignList.reduce((s, t) => s + convertCurrency(t.amount, t.currency, pCur), 0);
+          reply = `小三花查好啦：近期共有 ${foreignList.length} 笔外币消费，全部按实时汇率折合主货币 ${formatCurrency(fSum, pCur)}，原币金额都完整保留着哦～`;
+        } else if (q.includes('订阅') || q.includes('续费') || q.includes('怪兽')) {
+          reply = `抓住啦！本月有 2 项低频自动续费（约 ¥68/月），点上方「完整小报告」可以揪出它们！`;
+        } else if (q.includes('预算') || q.includes('剩') || q.includes('花多少')) {
+          reply = remaining >= 0
+            ? `本月预算 ${formatCurrency(getBudgetInPrimary(), pCur)}，已花 ${formatCurrency(total, pCur)}，还能放心花 ${formatCurrency(remaining, pCur)} 哦～`
+            : `呜呜本月超支 ${formatCurrency(Math.abs(remaining), pCur)} 啦，接下来咱们一起捂紧小钱包！`;
+        } else {
+          reply = `12月折合主货币共流出 ${formatCurrency(total, pCur)}（约 ${formatCurrency(convertCurrency(total, pCur, state.secondaryCurrency), state.secondaryCurrency)}），点上方拆开完整小报告看看吧～`;
+        }
+        const box = document.getElementById('ai-chat-response');
+        box.textContent = reply;
+        box.classList.remove('hidden');
+      }
+
+      function updateManualFxPreview() {
+        const cur = document.getElementById('manual-currency').value;
+        const val = parseFloat(document.getElementById('manual-amount').value);
+        const box = document.getElementById('manual-fx-preview');
+        if (!val || cur === state.primaryCurrency) {
+          box.classList.add('hidden');
+          return;
+        }
+        const converted = convertCurrency(val, cur, state.primaryCurrency);
+        const r = getFxRate(cur, state.primaryCurrency);
+        box.textContent = `自动换算：${formatCurrency(val, cur)} ≈ ${formatCurrency(converted, state.primaryCurrency)}（1 ${cur} = ${r.toFixed(3)} ${state.primaryCurrency}）`;
+        box.classList.remove('hidden');
+      }
+
+      // ==================== EVENT LISTENERS ====================
+      document.getElementById('btn-pet-mochi').addEventListener('click', () => {
+        const img = document.getElementById('hero-mochi-img');
+        img.classList.remove('mascot-pop');
+        void img.offsetWidth;
+        img.classList.add('mascot-pop');
+        const msg = mochiQuotes[state.quoteIdx % mochiQuotes.length];
+        state.quoteIdx++;
+        document.getElementById('hero-mochi-whisper').textContent = msg;
+        showToast('小三花开心地蹭了蹭你，发出呼噜声 ✨');
+      });
+
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+      });
+
+      document.getElementById('ledger-filter-bar').addEventListener('click', (e) => {
+        const btn = e.target.closest('.filter-chip');
+        if (!btn) return;
+        state.activeFilter = btn.dataset.cat;
+        document.querySelectorAll('.filter-chip').forEach(c => {
+          const active = c.dataset.cat === state.activeFilter;
+          c.className = active
+            ? 'filter-chip px-3 py-1 rounded-full text-[11px] font-semibold bg-[#E87A3E] text-white shrink-0 transition shadow-sm shadow-[#E87A3E]/20'
+            : 'filter-chip px-3 py-1 rounded-full text-[11px] font-medium surface-card text-sub border border-hairline shrink-0 transition';
+        });
+        renderLedger();
+      });
+
+      document.getElementById('ledger-list').addEventListener('click', (e) => {
+        const row = e.target.closest('.tx-row');
+        if (!row) return;
+        openTxDetail(row.dataset.txId);
+      });
+
+      document.getElementById('detail-cat-chips').addEventListener('click', (e) => {
+        const btn = e.target.closest('.detail-cat-btn');
+        if (!btn || !state.selectedDetailId) return;
+        const tx = state.transactions.find(t => t.id === state.selectedDetailId);
+        if (!tx) return;
+        tx.category = btn.dataset.detailCat;
+        renderLedger();
+        openTxDetail(tx.id);
+        showToast('分类已换成「' + tx.category + '」啦');
+      });
+
+      document.getElementById('btn-detail-delete').addEventListener('click', () => {
+        if (!state.selectedDetailId) return;
+        state.transactions = state.transactions.filter(t => t.id !== state.selectedDetailId);
+        state.selectedDetailId = null;
+        document.getElementById('detail-modal').classList.add('hidden');
+        renderLedger();
+        showToast('已帮你抹掉这笔记录～');
+      });
+
+      document.getElementById('btn-detail-close').addEventListener('click', () => {
+        state.selectedDetailId = null;
+        document.getElementById('detail-modal').classList.add('hidden');
+      });
+
+      // Currency switchers in Settings
+      document.getElementById('select-primary-currency').addEventListener('change', (e) => {
+        const next = e.target.value;
+        if (next === state.secondaryCurrency) {
+          state.secondaryCurrency = state.primaryCurrency;
+        }
+        state.primaryCurrency = next;
+        renderCurrencySettingsUI();
+        renderLedger();
+        if (state.activeTab === 'ai') renderAICharts();
+        showToast(`主货币已切换为 ${state.primaryCurrency}，全部账单已重新折算`);
+      });
+
+      document.getElementById('select-secondary-currency').addEventListener('change', (e) => {
+        const next = e.target.value;
+        if (next === state.primaryCurrency) {
+          showToast('副货币不能与主货币相同哦');
+          e.target.value = state.secondaryCurrency;
+          return;
+        }
+        state.secondaryCurrency = next;
+        renderCurrencySettingsUI();
+        renderLedger();
+        showToast(`副货币已切换为 ${state.secondaryCurrency}`);
+      });
+
+      document.getElementById('chart-mode-trend').addEventListener('click', () => setAIChartMode('trend'));
+      document.getElementById('chart-mode-cat').addEventListener('click', () => setAIChartMode('cat'));
+      document.getElementById('btn-open-full-report').addEventListener('click', openFullReport);
+      document.getElementById('btn-open-full-report-top').addEventListener('click', openFullReport);
+      document.getElementById('btn-close-report').addEventListener('click', () => {
+        document.getElementById('subpage-ai-report').classList.add('hidden');
+      });
+      document.getElementById('btn-share-report').addEventListener('click', () => {
+        showToast('已打包 12 月双币小报告 ✨');
+      });
+
+      document.getElementById('btn-quick-sim-hkd').addEventListener('click', () => triggerSimulation('hkd'));
+      document.getElementById('sim-btn-hkd').addEventListener('click', () => triggerSimulation('hkd'));
+      document.getElementById('sim-btn-wechat').addEventListener('click', () => triggerSimulation('wechat'));
+      document.getElementById('sim-btn-alipay').addEventListener('click', () => triggerSimulation('alipay'));
+      document.getElementById('sim-btn-sms').addEventListener('click', () => triggerSimulation('sms'));
+
+      document.getElementById('sheet-cat-chips').addEventListener('click', (e) => {
+        const btn = e.target.closest('.sheet-cat-btn');
+        if (!btn || !state.pendingCapture) return;
+        clearInterval(state.countdownTimer);
+        state.countdownTimer = null;
+        state.pendingCapture.category = btn.dataset.sheetCat;
+        renderSheetCategoryChips();
+        updateConfirmBtnText();
+      });
+
+      document.getElementById('btn-toggle-raw').addEventListener('click', () => {
+        clearInterval(state.countdownTimer);
+        state.countdownTimer = null;
+        updateConfirmBtnText();
+        document.getElementById('sheet-raw-box').classList.toggle('hidden');
+      });
+
+      document.getElementById('btn-sheet-confirm').addEventListener('click', commitPendingCapture);
+      document.getElementById('btn-sheet-cancel').addEventListener('click', cancelPendingCapture);
+
+      document.querySelectorAll('.channel-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const key = btn.dataset.toggle;
+          if (state.flavor === 'store' && (key === 'accessibility' || key === 'sms')) {
+            showToast('商店合规版收起了该高敏权限哦');
+            return;
+          }
+          state.channels[key] = !state.channels[key];
+          renderCaptureSettings();
+          renderLedger();
+        });
+      });
+
+      document.getElementById('ai-engine-select').addEventListener('change', (e) => {
+        state.aiEngine = e.target.value;
+        const labels = { byok: 'BYOK 端侧直连', local: '完全离线', rules: '零 AI 调用' };
+        document.getElementById('ai-engine-badge').textContent = labels[state.aiEngine];
+        showToast('已切换三花大脑：' + labels[state.aiEngine]);
+      });
+
+      document.getElementById('flavor-personal').addEventListener('click', () => {
+        state.flavor = 'personal';
+        renderCaptureSettings();
+        renderLedger();
+        showToast('切换至个人全功能版');
+      });
+      document.getElementById('flavor-store').addEventListener('click', () => {
+        state.flavor = 'store';
+        renderCaptureSettings();
+        renderLedger();
+        showToast('切换至商店合规版');
+      });
+
+      document.getElementById('btn-toggle-dark').addEventListener('click', () => {
+        state.darkMode = !state.darkMode;
+        document.getElementById('phone-shell').classList.toggle('phone-dark', state.darkMode);
+        const btn = document.getElementById('btn-toggle-dark');
+        const thumb = document.getElementById('dark-toggle-thumb');
+        btn.classList.toggle('bg-[#E87A3E]', state.darkMode);
+        btn.classList.toggle('bg-[#E7DDD2]', !state.darkMode);
+        thumb.classList.toggle('translate-x-5', state.darkMode);
+        thumb.classList.toggle('translate-x-0', !state.darkMode);
+        if (state.activeTab === 'ai') renderAICharts();
+        showToast(state.darkMode ? '晚安模式开启 🌙' : '早安浅色模式开启 ☀️');
+      });
+
+      document.getElementById('fab-manual-add').addEventListener('click', () => {
+        document.getElementById('manual-modal').classList.remove('hidden');
+        updateManualFxPreview();
+      });
+      document.getElementById('btn-close-manual').addEventListener('click', () => {
+        document.getElementById('manual-modal').classList.add('hidden');
+      });
+      document.getElementById('manual-currency').addEventListener('change', updateManualFxPreview);
+      document.getElementById('manual-amount').addEventListener('input', updateManualFxPreview);
+
+      document.getElementById('manual-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const cur = document.getElementById('manual-currency').value;
+        const amt = parseFloat(document.getElementById('manual-amount').value);
+        const merchant = document.getElementById('manual-merchant').value.trim();
+        const category = document.getElementById('manual-cat').value;
+        const source = document.getElementById('manual-source').value;
+        if (!amt || !merchant) return;
+        const now = new Date();
+        const time = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+        state.transactions.unshift({
+          id: 't_' + Date.now(),
+          merchant,
+          amount: amt,
+          currency: cur,
+          category,
+          source,
+          account: source,
+          dateGroup: '今天 · 12月25日',
+          time,
+          dedup: false
+        });
+        document.getElementById('manual-form').reset();
+        document.getElementById('manual-fx-preview').classList.add('hidden');
+        document.getElementById('manual-modal').classList.add('hidden');
+        renderLedger();
+        switchTab('ledger');
+        showToast('叮咚！已收进小金库：' + merchant);
+      });
+
+      document.querySelectorAll('.ai-quick-q').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const q = btn.dataset.q;
+          document.getElementById('ai-chat-input').value = q;
+          answerAIQuestion(q);
+        });
+      });
+      document.getElementById('ai-chat-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = document.getElementById('ai-chat-input');
+        const q = input.value.trim();
+        if (!q) return;
+        answerAIQuestion(q);
+        input.value = '';
+      });
+
+      document.getElementById('btn-jump-capture').addEventListener('click', () => switchTab('capture'));
+
+      document.getElementById('btn-save-budget').addEventListener('click', () => {
+        const val = parseFloat(document.getElementById('input-budget').value);
+        if (!val || val < 100) return;
+        state.budgetCNY = convertCurrency(val, state.primaryCurrency, 'CNY');
+        renderLedger();
+        showToast('月度预算已更新为 ' + formatCurrency(val, state.primaryCurrency));
+      });
+
+      document.getElementById('select-billing-day').addEventListener('change', (e) => {
+        state.billingDay = parseInt(e.target.value, 10);
+        showToast(`账单起始日已设为每月 ${state.billingDay} 日`);
+      });
+
+      document.getElementById('select-auto-confirm').addEventListener('change', (e) => {
+        state.autoConfirmSec = parseInt(e.target.value, 10);
+        showToast(state.autoConfirmSec > 0 ? `已设为 ${state.autoConfirmSec} 秒自动收进小金库` : '已设为需手动点击确认');
+      });
+
+      document.getElementById('btn-import-csv').addEventListener('click', () => {
+        const imported = [
+          { id: 'imp_' + Date.now() + '_1', merchant: '太兴烧味 (香港)', amount: 86.00, currency: 'HKD', category: '餐饮', source: 'CSV导入', account: '八达通', dateGroup: '12月22日', time: '19:10', dedup: false },
+          { id: 'imp_' + Date.now() + '_2', merchant: '盒马鲜生 (账单导入)', amount: 128.50, currency: 'CNY', category: '日用', source: 'CSV导入', account: '支付宝', dateGroup: '12月21日', time: '14:25', dedup: false },
+          { id: 'imp_' + Date.now() + '_3', merchant: '京东自营数码', amount: 299.00, currency: 'CNY', category: '购物', source: 'CSV导入', account: '招商银行(8842)', dateGroup: '12月20日', time: '21:05', dedup: false }
+        ];
+        state.transactions = [...imported, ...state.transactions];
+        renderLedger();
+        showToast('小三花一口气叼回了 3 笔双币历史账单！');
+        switchTab('ledger');
+      });
+
+      document.getElementById('btn-export-csv').addEventListener('click', () => {
+        const pCur = state.primaryCurrency;
+        const header = `日期,时间,商户,分类,原币种,原币金额,折合${pCur}\n`;
+        const rows = state.transactions.map(t => {
+          const conv = convertCurrency(t.amount, t.currency, pCur).toFixed(2);
+          return `${t.dateGroup || '今天'},${t.time},${t.merchant},${t.category},${t.currency},${t.amount},${conv}`;
+        }).join('\n');
+        const blob = new Blob(['\uFEFF' + header + rows], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `calico_ledger_dual_currency_${pCur}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('已导出双币 CSV 账单文件');
+      });
+
+      document.getElementById('btn-reset-data').addEventListener('click', () => {
+        state.transactions = JSON.parse(JSON.stringify(initialTransactions));
+        state.primaryCurrency = 'CNY';
+        state.secondaryCurrency = 'HKD';
+        state.budgetCNY = 10000;
+        state.autoConfirmSec = 3;
+        document.getElementById('select-auto-confirm').value = '3';
+        state.activeFilter = '全部';
+        renderCurrencySettingsUI();
+        renderLedger();
+        if (state.activeTab === 'ai') renderAICharts();
+        showToast('小金库已恢复初始双币演示数据～');
+      });
+
+      renderCurrencySettingsUI();
+      renderLedger();
+      renderCaptureSettings();
+      lucide.createIcons();
+    })();
+  </script>
+</body>
+</html>

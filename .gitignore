@@ -1,0 +1,44 @@
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+build/
+*/build/
+*/*/build/
+gradle-app.setting
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# Android build outputs & profiling
+*.apk
+*.ap_
+*.aab
+*.dex
+*.class
+*.hprof
+captures/
+.externalNativeBuild/
+.cxx/
+lint/outputs/
+
+# Local environment & signing secrets
+local.properties
+keystore.properties
+*.jks
+*.keystore
+google-services.json
+.env
+.env.*
+
+# Un-sanitized personal capture logs (never commit real PII fixtures)
+fixtures/raw/
+*.raw.jsonl
+*.raw.txt
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*~
