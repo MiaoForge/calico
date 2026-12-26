@@ -106,11 +106,12 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.work.runtime.ktx)
 
-    // Coroutines, media & charts
+    // Coroutines, media, charts & offline screenshot OCR
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.coil.compose)
     implementation(libs.vico.compose.m3)
+    implementation(libs.mlkit.text.recognition.chinese)
 
     // JVM unit tests
     testImplementation(libs.junit)
@@ -143,6 +144,8 @@ abstract class VerifyStoreCompliantManifestTask : DefaultTask() {
             "RECEIVE_SMS",
             "READ_SMS",
             "SYSTEM_ALERT_WINDOW",
+            "READ_MEDIA_IMAGES",
+            "READ_EXTERNAL_STORAGE",
             "com.calicoledger.capture.privileged",
         )
         val violations = forbiddenTokens.filter { content.contains(it) }

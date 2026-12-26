@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
@@ -686,6 +687,8 @@ internal fun CapturePermissionsBottomSheet(
     onOpenAppDetailsSettings: () -> Unit,
     onSmsPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onDismissSmsDeniedDialog: () -> Unit,
+    onScreenshotPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
+    onDismissScreenshotDeniedDialog: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
@@ -719,6 +722,25 @@ internal fun CapturePermissionsBottomSheet(
         }
     }
 
+    val mediaPermissionName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+
+    val screenshotPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            onScreenshotPermissionResult(true, false)
+        } else {
+            val activity = context.findActivity()
+            val showRationale = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, mediaPermissionName)
+            onScreenshotPermissionResult(false, !showRationale)
+        }
+    }
+
     val triggerChannelGrant: (CaptureChannelType) -> Unit = { type ->
         when (type) {
             CaptureChannelType.NOTIFICATION,
@@ -726,6 +748,7 @@ internal fun CapturePermissionsBottomSheet(
             -> guideDialogChannel = type
 
             CaptureChannelType.BANK_SMS -> smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+            CaptureChannelType.SCREENSHOT_AUTO -> screenshotPermissionLauncher.launch(mediaPermissionName)
             else -> onRequestChannelSettings(type)
         }
     }
@@ -866,12 +889,47 @@ internal fun CapturePermissionsBottomSheet(
             },
         )
     }
+
+    if (captureState.showScreenshotDeniedDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissScreenshotDeniedDialog,
+            containerColor = colors.surface,
+            title = { Text("相册权限尚未开启", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = if (captureState.screenshotDeniedPermanently) {
+                        "系统已阻止再次弹窗授权，可前往应用权限页开启照片访问权限，也可直接使用「顺风耳」里的「截图记账」无需权限。"
+                    } else {
+                        "不开启也可随时使用「顺风耳」里的「截图记账」或系统分享菜单，完全不需要相册权限。"
+                    },
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDismissScreenshotDeniedDialog()
+                        onOpenAppDetailsSettings()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                ) {
+                    Text("打开应用信息")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissScreenshotDeniedDialog) {
+                    Text("稍后再说")
+                }
+            },
+        )
+    }
 }
 
 private fun settingsChannelVisual(type: CaptureChannelType): Pair<ImageVector, Color> = when (type) {
     CaptureChannelType.NOTIFICATION -> Icons.Rounded.Notifications to Color(0xFF3B82F6)
     CaptureChannelType.ACCESSIBILITY -> Icons.Rounded.AccessibilityNew to Color(0xFF10B981)
     CaptureChannelType.BANK_SMS -> Icons.Rounded.Sms to Color(0xFF8B5CF6)
+    CaptureChannelType.SCREENSHOT_AUTO -> Icons.Rounded.ImageSearch to Color(0xFF0EA5E9)
     CaptureChannelType.EMAIL_BILL -> Icons.Rounded.Email to Color(0xFF06B6D4)
     CaptureChannelType.CSV_IMPORT -> Icons.Rounded.TableChart to Color(0xFFE87A3E)
 }

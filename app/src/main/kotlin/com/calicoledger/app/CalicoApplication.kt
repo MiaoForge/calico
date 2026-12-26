@@ -3,6 +3,7 @@ package com.calicoledger.app
 import android.app.Application
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.calicoledger.app.capture.AutoScreenshotWatcher
 import com.calicoledger.app.data.AppForegroundTracker
 import com.calicoledger.app.data.CaptureIngestionManager
 import com.calicoledger.app.work.CalicoWorkScheduler
@@ -24,6 +25,9 @@ class CalicoApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var appForegroundTracker: AppForegroundTracker
 
+    @Inject
+    lateinit var autoScreenshotWatcher: AutoScreenshotWatcher
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
@@ -35,6 +39,7 @@ class CalicoApplication : Application(), Configuration.Provider {
         super.onCreate()
         registerActivityLifecycleCallbacks(appForegroundTracker)
         captureIngestionManager.start(appScope)
+        autoScreenshotWatcher.start(appScope)
         CalicoWorkScheduler.schedulePeriodicJobs(this)
     }
 }

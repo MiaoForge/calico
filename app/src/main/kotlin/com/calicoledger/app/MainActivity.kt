@@ -1,6 +1,7 @@
 package com.calicoledger.app
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.IntentCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
 import com.calicoledger.app.data.CaptureIngestionManager
@@ -95,8 +97,38 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handlePendingIntent(intent: Intent?) {
-        val txnId = intent?.getStringExtra(CaptureAlertNotificationManager.EXTRA_PENDING_TXN_ID)
-            ?.takeIf { it.isNotEmpty() } ?: return
-        captureIngestionManager.openPendingTransactionById(txnId)
+        val currentIntent = intent ?: return
+        val txnId = currentIntent.getStringExtra(CaptureAlertNotificationManager.EXTRA_PENDING_TXN_ID)
+            ?.takeIf { it.isNotEmpty() }
+        if (txnId != null) {
+            captureIngestionManager.openPendingTransactionById(txnId)
+            return
+        }
+
+        val sharedUris: List<Uri> = when (currentIntent.action) {
+            Intent.ACTION_SEND -> {
+                if (currentIntent.type?.startsWith("image/") == true) {
+                    listOfNotNull(
+                        IntentCompat.getParcelableExtra(currentIntent, Intent.EXTRA_STREAM, Uri::class.java),
+                    )
+                } else {
+                    emptyList()
+                }
+            }
+
+            Intent.ACTION_SEND_MULTIPLE -> {
+                if (currentIntent.type?.startsWith("image/") == true) {
+                    IntentCompat.getParcelableArrayListExtra(currentIntent, Intent.EXTRA_STREAM, Uri::class.java)
+                        .orEmpty()
+                } else {
+                    emptyList()
+                }
+            }
+
+            else -> emptyList()
+        }
+        if (sharedUris.isNotEmpty()) {
+            captureIngestionManager.ingestSharedImagesAsync(sharedUris)
+        }
     }
 }

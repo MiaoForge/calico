@@ -171,6 +171,7 @@ fun captureSourceDisplayNameZh(rawSource: String): String {
         CaptureSource.BANK_SMS -> "银行短信"
         CaptureSource.EMAIL_BILL -> "邮件账单"
         CaptureSource.CSV_IMPORT -> "账单导入"
+        CaptureSource.SCREENSHOT_OCR -> "截图识别"
         CaptureSource.MANUAL -> "手动记账"
     }
 }

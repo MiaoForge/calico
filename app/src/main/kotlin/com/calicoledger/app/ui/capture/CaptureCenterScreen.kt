@@ -1,6 +1,8 @@
 package com.calicoledger.app.ui.capture
 
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Inbox
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -74,6 +77,7 @@ fun CaptureCenterScreen(
     onOpenEmailImport: () -> Unit,
     onCloseEmailImport: () -> Unit,
     onSubmitEmailSnippet: (subject: String, body: String) -> Unit,
+    onImportScreenshotUris: (List<Uri>) -> Unit,
     onImportCsvText: (String) -> Unit,
     onClearLogs: () -> Unit,
     onDismissStatus: () -> Unit,
@@ -104,6 +108,14 @@ fun CaptureCenterScreen(
             if (content != null) {
                 onImportCsvText(content)
             }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            onImportScreenshotUris(uris)
         }
     }
 
@@ -161,14 +173,24 @@ fun CaptureCenterScreen(
             }
         }
 
-        // Quick import actions row
+        // Quick import actions row (3 compact chips fitting cleanly at 360dp)
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            QuickActionChip("导入邮件账单", Icons.Rounded.Email, onOpenEmailImport, Modifier.weight(1f))
             QuickActionChip(
-                "导入账单 CSV",
+                label = "截图记账",
+                icon = Icons.Rounded.ImageSearch,
+                onClick = {
+                    photoPickerLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            QuickActionChip("邮件账单", Icons.Rounded.Email, onOpenEmailImport, Modifier.weight(1f))
+            QuickActionChip(
+                "账单 CSV",
                 Icons.Rounded.UploadFile,
                 { csvOpenLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
                 Modifier.weight(1f),
@@ -440,15 +462,15 @@ private fun QuickActionChip(
             .background(colors.surface)
             .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(5.dp))
+        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
             maxLines = 1,

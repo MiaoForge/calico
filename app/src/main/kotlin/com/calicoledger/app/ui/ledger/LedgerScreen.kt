@@ -575,6 +575,7 @@ private fun TransactionRow(
     val sourceColor = when (primarySource) {
         CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> colors.wechatPay
         CaptureSource.ALIPAY_NOTIFICATION, CaptureSource.ALIPAY_ACCESSIBILITY -> colors.alipay
+        CaptureSource.SCREENSHOT_OCR -> Color(0xFF0EA5E9)
         else -> colors.primary
     }
     val formattedTime = remember(transaction.timestampEpochMs) {

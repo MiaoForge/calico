@@ -2,11 +2,13 @@ package com.calicoledger.app.data
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import com.calicoledger.app.MainActivity
 import com.calicoledger.app.alert.BackgroundCaptureAlertRoute
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
 import com.calicoledger.app.alert.CaptureAlertRouter
 import com.calicoledger.app.alert.FloatingConfirmPresenter
+import com.calicoledger.app.capture.MlKitScreenshotOcrEngine
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.capture.base.CaptureEventBus
 import com.calicoledger.core.ai.LedgerAiParser
@@ -53,6 +55,13 @@ data class PendingCapturePreview(
     val isMerged: Boolean,
 )
 
+data class ScreenshotImportSummary(
+    val totalImages: Int,
+    val capturedCount: Int,
+    val mergedCount: Int,
+    val ignoredCount: Int,
+)
+
 @Singleton
 class CaptureIngestionManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -66,12 +75,20 @@ class CaptureIngestionManager @Inject constructor(
     private val appForegroundTracker: AppForegroundTracker,
     private val alertNotificationManager: CaptureAlertNotificationManager,
     private val floatingConfirmPresenter: FloatingConfirmPresenter,
+    private val screenshotOcrEngine: MlKitScreenshotOcrEngine,
 ) {
     private var collectorJob: Job? = null
     private var actionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _latestPendingPreview = MutableStateFlow<PendingCapturePreview?>(null)
     val latestPendingPreview: StateFlow<PendingCapturePreview?> = _latestPendingPreview.asStateFlow()
+
+    private val _importNotice = MutableStateFlow<String?>(null)
+    val importNotice: StateFlow<String?> = _importNotice.asStateFlow()
+
+    fun clearImportNotice() {
+        _importNotice.value = null
+    }
 
     fun start(scope: CoroutineScope) {
         actionScope = scope
@@ -163,6 +180,48 @@ class CaptureIngestionManager @Inject constructor(
             }
         }
         return capturedCount
+    }
+
+    suspend fun ingestSharedImages(uris: List<Uri>): ScreenshotImportSummary {
+        var capturedCount = 0
+        var mergedCount = 0
+        var ignoredCount = 0
+        for (uri in uris) {
+            val outcome = screenshotOcrEngine.extractBillEvent(uri)
+            val event = outcome.event
+            if (event == null) {
+                ignoredCount++
+                continue
+            }
+            val preview = processEvent(event, respectChannelToggle = false)
+            if (preview == null) {
+                ignoredCount++
+            } else if (preview.isMerged) {
+                mergedCount++
+            } else {
+                capturedCount++
+            }
+        }
+        val summary = ScreenshotImportSummary(
+            totalImages = uris.size,
+            capturedCount = capturedCount,
+            mergedCount = mergedCount,
+            ignoredCount = ignoredCount,
+        )
+        _importNotice.value = when {
+            capturedCount + mergedCount == 0 -> "未在截图中识别到有效支付账单"
+            mergedCount > 0 && capturedCount > 0 -> "已识别 $capturedCount 笔新账单，并补全合并 $mergedCount 笔"
+            mergedCount > 0 -> "已自动补全合并 $mergedCount 笔已有账单的商户与详情"
+            else -> "已从截图中识别到 $capturedCount 笔待确认账单"
+        }
+        return summary
+    }
+
+    fun ingestSharedImagesAsync(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        actionScope.launch {
+            ingestSharedImages(uris)
+        }
     }
 
     suspend fun simulateCapture(scenario: SimulationScenario): PendingCapturePreview? {
@@ -373,11 +432,13 @@ class CaptureIngestionManager @Inject constructor(
             CaptureSource.BANK_SMS -> CaptureChannelType.BANK_SMS in enabled
             CaptureSource.EMAIL_BILL -> CaptureChannelType.EMAIL_BILL in enabled
             CaptureSource.CSV_IMPORT -> CaptureChannelType.CSV_IMPORT in enabled
+            CaptureSource.SCREENSHOT_OCR -> true
             CaptureSource.MANUAL -> true
         }
 
     companion object {
-        private const val RECENT_LOOKUP_WINDOW_MS = 5 * 60_000L
+        // Must exceed DeduplicationEngine.DEFAULT_ENRICHMENT_WINDOW_MS (10 min).
+        private const val RECENT_LOOKUP_WINDOW_MS = 15 * 60_000L
         private const val PREVIEW_MAX_LENGTH = 120
     }
 }

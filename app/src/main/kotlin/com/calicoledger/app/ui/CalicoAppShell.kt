@@ -140,6 +140,7 @@ fun CalicoAppShell(
                         onOpenEmailImport = captureCenterViewModel::openEmailImportDialog,
                         onCloseEmailImport = captureCenterViewModel::closeEmailImportDialog,
                         onSubmitEmailSnippet = captureCenterViewModel::importEmailSnippet,
+                        onImportScreenshotUris = captureCenterViewModel::importScreenshotUris,
                         onImportCsvText = captureCenterViewModel::importCsvText,
                         onClearLogs = captureCenterViewModel::clearLogs,
                         onDismissStatus = captureCenterViewModel::clearStatusMessage,
@@ -203,6 +204,8 @@ fun CalicoAppShell(
                         },
                         onSmsPermissionResult = captureCenterViewModel::onSmsPermissionResult,
                         onDismissSmsDeniedDialog = captureCenterViewModel::dismissSmsDeniedDialog,
+                        onScreenshotPermissionResult = captureCenterViewModel::onScreenshotPermissionResult,
+                        onDismissScreenshotDeniedDialog = captureCenterViewModel::dismissScreenshotDeniedDialog,
                         onBuildExportCsv = settingsViewModel::buildExportCsv,
                         onExportDone = settingsViewModel::notifyExportDone,
                         onImportCsvText = settingsViewModel::importCsvText,
@@ -240,8 +243,8 @@ fun CalicoAppShell(
     ledgerState.activePendingPreview?.let { preview ->
         AutoCaptureConfirmSheet(
             preview = preview,
-            onConfirm = { category, note ->
-                ledgerViewModel.confirmPending(preview.transaction.id, category, note)
+            onConfirm = { merchant, category, note ->
+                ledgerViewModel.confirmPending(preview.transaction.id, merchant, category, note)
             },
             onDismissItem = { ledgerViewModel.dismissPending(preview.transaction) },
             onClose = ledgerViewModel::closePendingSheet,
@@ -251,8 +254,8 @@ fun CalicoAppShell(
     ledgerState.selectedDetailTransaction?.let { txn ->
         TransactionDetailSheet(
             transaction = txn,
-            onSave = { category, note ->
-                ledgerViewModel.updateTransactionDetails(txn.id, category, note)
+            onSave = { merchant, category, note ->
+                ledgerViewModel.updateTransactionDetails(txn.id, merchant, category, note)
             },
             onDelete = { ledgerViewModel.deleteTransaction(txn.id) },
             onClose = ledgerViewModel::closeDetail,

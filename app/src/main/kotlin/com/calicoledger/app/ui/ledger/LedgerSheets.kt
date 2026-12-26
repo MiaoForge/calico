@@ -63,6 +63,7 @@ import com.calicoledger.core.model.CurrencyConverter
 import com.calicoledger.core.model.MoneyAmount
 import com.calicoledger.core.model.Transaction
 import com.calicoledger.core.model.TransactionCategory
+import com.calicoledger.core.pipeline.DeduplicationEngine
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -73,16 +74,18 @@ private val SheetDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern(
 @Composable
 fun AutoCaptureConfirmSheet(
     preview: PendingCapturePreview,
-    onConfirm: (category: TransactionCategory, note: String?) -> Unit,
+    onConfirm: (merchant: String, category: TransactionCategory, note: String?) -> Unit,
     onDismissItem: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
     val txn = preview.transaction
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var merchantText by remember(txn.id) { mutableStateOf(txn.merchant) }
     var selectedCategory by remember(txn.id) { mutableStateOf(txn.category) }
     var noteText by remember(txn.id) { mutableStateOf(txn.note.orEmpty()) }
     var showSanitized by remember(txn.id) { mutableStateOf(false) }
+    val isGenericMerchant = remember(txn.merchant) { DeduplicationEngine.isGenericMerchant(txn.merchant) }
 
     val isForeign = txn.originalCurrency != txn.primaryCurrency
     val sourceLabel = txn.mergedSources.joinToString(" + ") { it.displayNameZh }
@@ -171,7 +174,25 @@ fun AutoCaptureConfirmSheet(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                SheetInfoRow(label = "商户", value = txn.merchant, valueBold = true)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    OutlinedTextField(
+                        value = merchantText,
+                        onValueChange = { merchantText = it },
+                        label = { Text("商户", fontSize = 11.sp) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = calicoFieldColors(),
+                    )
+                    if (isGenericMerchant && merchantText.trim() == txn.merchant.trim()) {
+                        Text(
+                            text = "银行短信仅含渠道名，可补充真实商户",
+                            fontSize = 10.5.sp,
+                            color = colors.primary,
+                            modifier = Modifier.padding(start = 4.dp),
+                        )
+                    }
+                }
                 SheetInfoRow(label = "账户", value = txn.account)
                 SheetInfoRow(label = "来源", value = sourceLabel, valueColor = colors.primary)
 
@@ -248,7 +269,7 @@ fun AutoCaptureConfirmSheet(
                     Text("放过这笔", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
-                    onClick = { onConfirm(selectedCategory, noteText) },
+                    onClick = { onConfirm(merchantText.trim().ifEmpty { txn.merchant }, selectedCategory, noteText) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primary,
                         contentColor = Color.White,
@@ -269,12 +290,13 @@ fun AutoCaptureConfirmSheet(
 @Composable
 fun TransactionDetailSheet(
     transaction: Transaction,
-    onSave: (category: TransactionCategory, note: String?) -> Unit,
+    onSave: (merchant: String, category: TransactionCategory, note: String?) -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var merchantText by remember(transaction.id) { mutableStateOf(transaction.merchant) }
     var selectedCategory by remember(transaction.id) { mutableStateOf(transaction.category) }
     var noteText by remember(transaction.id) { mutableStateOf(transaction.note.orEmpty()) }
     val formattedTime = remember(transaction.timestampEpochMs) {
@@ -352,6 +374,15 @@ fun TransactionDetailSheet(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                OutlinedTextField(
+                    value = merchantText,
+                    onValueChange = { merchantText = it },
+                    label = { Text("商户", fontSize = 11.sp) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = calicoFieldColors(),
+                )
                 SheetInfoRow(
                     label = "原币金额",
                     value = transaction.originalAmount.toDisplayString(includeCode = true),
@@ -407,7 +438,7 @@ fun TransactionDetailSheet(
                     Text("删掉这笔", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
-                    onClick = { onSave(selectedCategory, noteText) },
+                    onClick = { onSave(merchantText.trim().ifEmpty { transaction.merchant }, selectedCategory, noteText) },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primary,
                         contentColor = Color.White,

@@ -4,6 +4,7 @@ import com.calicoledger.app.data.KeystoreSecretStore
 import com.calicoledger.app.data.SecretStore
 import com.calicoledger.app.data.UserPreferencesRepository
 import com.calicoledger.capture.base.EmailBillParser
+import com.calicoledger.capture.base.ScreenshotBillParser
 import com.calicoledger.core.ai.AiConfigProvider
 import com.calicoledger.core.ai.AiCredentialProvider
 import com.calicoledger.core.ai.AiEndpointConfig
@@ -117,6 +118,10 @@ object AppModule {
     @Provides
     @Singleton
     fun provideEmailBillParser(): EmailBillParser = EmailBillParser()
+
+    @Provides
+    @Singleton
+    fun provideScreenshotBillParser(): ScreenshotBillParser = ScreenshotBillParser()
 }
 
 fun interface ExternalBillCsvParserFactory {

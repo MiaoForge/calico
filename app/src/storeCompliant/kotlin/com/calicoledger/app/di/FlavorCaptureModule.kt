@@ -2,6 +2,8 @@ package com.calicoledger.app.di
 
 import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.app.alert.NoOpFloatingConfirmPresenter
+import com.calicoledger.app.capture.AutoScreenshotWatcher
+import com.calicoledger.app.capture.NoOpAutoScreenshotWatcher
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
 import com.calicoledger.capture.base.StoreCompliantCapabilitiesProvider
 import dagger.Binds
@@ -25,4 +27,10 @@ abstract class FlavorCaptureModule {
     abstract fun bindFloatingConfirmPresenter(
         impl: NoOpFloatingConfirmPresenter,
     ): FloatingConfirmPresenter
+
+    @Binds
+    @Singleton
+    abstract fun bindAutoScreenshotWatcher(
+        impl: NoOpAutoScreenshotWatcher,
+    ): AutoScreenshotWatcher
 }

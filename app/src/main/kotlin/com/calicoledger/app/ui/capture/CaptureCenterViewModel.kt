@@ -1,5 +1,6 @@
 package com.calicoledger.app.ui.capture
 
+import android.net.Uri
 import android.content.Intent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -38,6 +39,8 @@ data class CaptureCenterUiState(
     val showEmailImportDialog: Boolean = false,
     val showSmsDeniedDialog: Boolean = false,
     val smsDeniedPermanently: Boolean = false,
+    val showScreenshotDeniedDialog: Boolean = false,
+    val screenshotDeniedPermanently: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -83,6 +86,51 @@ class CaptureCenterViewModel @Inject constructor(
                     _uiState.update { it.copy(pendingTransactions = pending) }
                 }
         }
+        viewModelScope.launch {
+            ingestionManager.importNotice.collect { notice ->
+                if (!notice.isNullOrBlank()) {
+                    _uiState.update { it.copy(statusMessage = notice) }
+                    ingestionManager.clearImportNotice()
+                }
+            }
+        }
+    }
+
+    fun importScreenshotUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(statusMessage = "正在离线识别截图账单…") }
+            ingestionManager.ingestSharedImages(uris)
+        }
+    }
+
+    fun onScreenshotPermissionResult(granted: Boolean, permanentlyDenied: Boolean) {
+        if (granted) {
+            viewModelScope.launch {
+                preferencesRepository.setChannelEnabled(CaptureChannelType.SCREENSHOT_AUTO, true)
+            }
+            val available = capabilitiesProvider.getChannelDescriptors().filter { it.isAvailableInFlavor }
+            previousGrants = available.associate { it.type to it.isPermissionGranted }
+            _uiState.update {
+                it.copy(
+                    channels = available,
+                    showScreenshotDeniedDialog = false,
+                    statusMessage = "截屏自动识别已开启",
+                )
+            }
+        } else {
+            refreshPermissions()
+            _uiState.update {
+                it.copy(
+                    showScreenshotDeniedDialog = true,
+                    screenshotDeniedPermanently = permanentlyDenied,
+                )
+            }
+        }
+    }
+
+    fun dismissScreenshotDeniedDialog() {
+        _uiState.update { it.copy(showScreenshotDeniedDialog = false) }
     }
 
     fun confirmPendingTransaction(transaction: Transaction) {
@@ -278,6 +326,7 @@ class CaptureCenterViewModel @Inject constructor(
             CaptureChannelType.NOTIFICATION,
             CaptureChannelType.ACCESSIBILITY,
             CaptureChannelType.BANK_SMS,
+            CaptureChannelType.SCREENSHOT_AUTO,
         )
     }
 }

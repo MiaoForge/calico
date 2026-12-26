@@ -27,6 +27,7 @@ import com.calicoledger.app.R
 import com.calicoledger.app.data.PendingCapturePreview
 import com.calicoledger.core.model.MoneyAmount
 import com.calicoledger.core.model.TransactionCategory
+import com.calicoledger.core.pipeline.DeduplicationEngine
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -274,10 +275,31 @@ class OverlayFloatingConfirmPresenter @Inject constructor(
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(2), 0, dp(8))
+            setPadding(0, dp(2), 0, if (DeduplicationEngine.isGenericMerchant(txn.merchant)) dp(4) else dp(8))
             setOnClickListener { onOpenDetail(txn.id) }
         }
         card.addView(infoView)
+
+        if (DeduplicationEngine.isGenericMerchant(txn.merchant)) {
+            val hintPill = TextView(context).apply {
+                text = "点此补充真实商户 ›"
+                setTextColor(primaryColor)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(8), dp(3), dp(8), dp(3))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(999).toFloat()
+                    setColor(Color.argb(24, Color.red(primaryColor), Color.green(primaryColor), Color.blue(primaryColor)))
+                }
+                setOnClickListener { onOpenDetail(txn.id) }
+            }
+            val hintLp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(8) }
+            card.addView(hintPill, hintLp)
+        }
 
         // Quick category chips
         val baseCategories = listOf(

@@ -193,15 +193,26 @@ class LedgerViewModel @Inject constructor(
 
     fun confirmPending(
         transactionId: String,
+        merchant: String,
         category: TransactionCategory,
         note: String?,
     ) {
         viewModelScope.launch {
-            ledgerRepository.updateTransactionCategoryAndNote(
-                id = transactionId,
-                category = category,
-                note = note?.trim()?.takeIf { it.isNotEmpty() },
-            )
+            val cleanMerchant = merchant.trim().takeIf { it.isNotEmpty() }
+            if (cleanMerchant != null) {
+                ledgerRepository.updateTransactionDetails(
+                    id = transactionId,
+                    merchant = cleanMerchant,
+                    category = category,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            } else {
+                ledgerRepository.updateTransactionCategoryAndNote(
+                    id = transactionId,
+                    category = category,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            }
             ledgerRepository.confirmTransaction(transactionId)
             ingestionManager.cancelAlerts(transactionId)
             closePendingSheet()
@@ -228,15 +239,26 @@ class LedgerViewModel @Inject constructor(
 
     fun updateTransactionDetails(
         transactionId: String,
+        merchant: String,
         category: TransactionCategory,
         note: String?,
     ) {
         viewModelScope.launch {
-            ledgerRepository.updateTransactionCategoryAndNote(
-                id = transactionId,
-                category = category,
-                note = note?.trim()?.takeIf { it.isNotEmpty() },
-            )
+            val cleanMerchant = merchant.trim().takeIf { it.isNotEmpty() }
+            if (cleanMerchant != null) {
+                ledgerRepository.updateTransactionDetails(
+                    id = transactionId,
+                    merchant = cleanMerchant,
+                    category = category,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            } else {
+                ledgerRepository.updateTransactionCategoryAndNote(
+                    id = transactionId,
+                    category = category,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                )
+            }
             closeDetail()
         }
     }

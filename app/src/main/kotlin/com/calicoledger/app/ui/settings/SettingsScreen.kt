@@ -100,6 +100,8 @@ fun SettingsScreen(
     onOpenAppDetailsSettings: () -> Unit,
     onSmsPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onDismissSmsDeniedDialog: () -> Unit,
+    onScreenshotPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
+    onDismissScreenshotDeniedDialog: () -> Unit,
     onBuildExportCsv: suspend () -> Pair<String, Int>,
     onExportDone: (Int) -> Unit,
     onImportCsvText: (String) -> Unit,
@@ -468,6 +470,8 @@ fun SettingsScreen(
             onOpenAppDetailsSettings = onOpenAppDetailsSettings,
             onSmsPermissionResult = onSmsPermissionResult,
             onDismissSmsDeniedDialog = onDismissSmsDeniedDialog,
+            onScreenshotPermissionResult = onScreenshotPermissionResult,
+            onDismissScreenshotDeniedDialog = onDismissScreenshotDeniedDialog,
             onClose = { showPermissionsSheet = false },
         )
     }
