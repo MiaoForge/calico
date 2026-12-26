@@ -42,6 +42,13 @@ class PrivilegedCapabilitiesProvider @Inject constructor(
                     requiresRestrictedSettingsHint = restrictedHint,
                 )
 
+                CaptureChannelType.SCREENSHOT_AUTO -> descriptor.copy(
+                    descriptionZh = "截屏支付回单时自动离线识别，非账单静默跳过",
+                    isAvailableInFlavor = true,
+                    isPermissionGranted = isScreenshotPermissionGranted(),
+                    requiresRestrictedSettingsHint = false,
+                )
+
                 else -> descriptor
             }
         }
@@ -50,18 +57,20 @@ class PrivilegedCapabilitiesProvider @Inject constructor(
     override fun isChannelGranted(type: CaptureChannelType): Boolean = when (type) {
         CaptureChannelType.ACCESSIBILITY -> isAccessibilityServiceEnabled()
         CaptureChannelType.BANK_SMS -> isReceiveSmsGranted()
+        CaptureChannelType.SCREENSHOT_AUTO -> isScreenshotPermissionGranted()
         else -> baseProvider.isChannelGranted(type)
     }
 
     override fun createPermissionSettingsIntent(type: CaptureChannelType): Intent? = when (type) {
         CaptureChannelType.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        CaptureChannelType.BANK_SMS -> createAppDetailsSettingsIntent()
+        CaptureChannelType.BANK_SMS, CaptureChannelType.SCREENSHOT_AUTO -> createAppDetailsSettingsIntent()
         else -> baseProvider.createPermissionSettingsIntent(type)
     }
 
     override fun createFallbackPermissionSettingsIntent(type: CaptureChannelType): Intent? = when (type) {
         CaptureChannelType.ACCESSIBILITY,
         CaptureChannelType.BANK_SMS,
+        CaptureChannelType.SCREENSHOT_AUTO,
         -> createAppDetailsSettingsIntent()
         else -> baseProvider.createFallbackPermissionSettingsIntent(type)
     }
@@ -72,6 +81,16 @@ class PrivilegedCapabilitiesProvider @Inject constructor(
     fun isReceiveSmsGranted(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
             PackageManager.PERMISSION_GRANTED
+
+    fun isScreenshotPermissionGranted(): Boolean {
+        val permission = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_IMAGES
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        return ContextCompat.checkSelfPermission(context, permission) ==
+            PackageManager.PERMISSION_GRANTED
+    }
 
     fun isAccessibilityServiceEnabled(): Boolean {
         val enabledServices = Settings.Secure.getString(

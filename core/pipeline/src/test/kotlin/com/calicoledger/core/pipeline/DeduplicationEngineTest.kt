@@ -149,4 +149,70 @@ class DeduplicationEngineTest {
         assertEquals("0.9235", merged.fxRateSnapshot)
         assertEquals(6280L, merged.primaryAmountMinor)
     }
+
+    @Test
+    fun mergesScreenshotOcrWithin10MinutesToEnrichGenericGatewayMerchant() {
+        val bochkSms = tx(
+            id = "sms-bochk",
+            timestampMs = baseTime,
+            originalAmountMinor = 663L,
+            originalCurrency = CurrencyCode.HKD,
+            fxRate = "0.8522",
+            primaryAmountMinor = 565L,
+            primaryCurrency = CurrencyCode.CNY,
+            merchant = "WeChat Pay",
+            account = "中银香港 ****981",
+            category = TransactionCategory.OTHER,
+            source = CaptureSource.BANK_SMS,
+        )
+        val tenpaySms = tx(
+            id = "sms-tenpay",
+            timestampMs = baseTime,
+            originalAmountMinor = 4250L,
+            originalCurrency = CurrencyCode.CNY,
+            merchant = "财付通",
+            account = "招商银行 ****8842",
+            source = CaptureSource.BANK_SMS,
+        )
+        val screenshot = tx(
+            id = "ocr-1",
+            timestampMs = baseTime + 8 * 60_000L, // 8 minutes later (> 120s, <= 10 min)
+            originalAmountMinor = 663L,
+            originalCurrency = CurrencyCode.HKD,
+            fxRate = "0.8522",
+            primaryAmountMinor = 565L,
+            primaryCurrency = CurrencyCode.CNY,
+            merchant = "拼多多平台商户",
+            account = "中银香港 ****9981",
+            category = TransactionCategory.SHOPPING,
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+
+        assertTrue(DeduplicationEngine.isGenericMerchant("WeChat Pay"))
+        assertTrue(DeduplicationEngine.isGenericMerchant("财付通"))
+        assertTrue(DeduplicationEngine.isGenericMerchant("Tenpay"))
+
+        val mergedResult = engine.deduplicate(screenshot, listOf(bochkSms))
+        assertTrue(mergedResult is DeduplicationResult.Merged)
+        val merged = (mergedResult as DeduplicationResult.Merged).mergedTransaction
+        assertEquals("拼多多平台商户", merged.merchant)
+        assertEquals(TransactionCategory.SHOPPING, merged.category)
+        assertEquals(CurrencyCode.HKD, merged.originalCurrency)
+        assertEquals(663L, merged.originalAmountMinor)
+        assertEquals("0.8522", merged.fxRateSnapshot)
+        assertEquals(listOf(CaptureSource.BANK_SMS, CaptureSource.SCREENSHOT_OCR), merged.mergedSources)
+
+        // Beyond 10 minutes even screenshot enrichment must not merge.
+        val tooLateScreenshot = screenshot.copy(timestampEpochMs = baseTime + 11 * 60_000L)
+        assertTrue(engine.deduplicate(tooLateScreenshot, listOf(bochkSms)) is DeduplicationResult.Unique)
+
+        // Non-screenshot pair beyond 120s must still remain Unique even for generic merchant.
+        val lateNormal = tenpaySms.copy(
+            id = "wx-late",
+            timestampEpochMs = baseTime + 3 * 60_000L,
+            merchant = "星巴克",
+            mergedSources = listOf(CaptureSource.WECHAT_NOTIFICATION),
+        )
+        assertTrue(engine.deduplicate(lateNormal, listOf(tenpaySms)) is DeduplicationResult.Unique)
+    }
 }

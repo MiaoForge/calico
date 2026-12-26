@@ -20,6 +20,12 @@ interface LedgerRepository {
     suspend fun saveTransactionWithLog(transaction: Transaction, log: CaptureLogEntity)
     suspend fun confirmTransaction(id: String, log: CaptureLogEntity? = null): Boolean
     suspend fun updateTransactionCategoryAndNote(id: String, category: TransactionCategory, note: String?): Boolean
+    suspend fun updateTransactionDetails(
+        id: String,
+        merchant: String,
+        category: TransactionCategory,
+        note: String?,
+    ): Boolean
     suspend fun dismissTransaction(id: String, log: CaptureLogEntity? = null): Boolean
     suspend fun deleteTransaction(id: String): Boolean
     suspend fun importTransactions(transactions: List<Transaction>, log: CaptureLogEntity? = null)

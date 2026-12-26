@@ -74,6 +74,12 @@ class RoomLedgerRepositoryTest {
             return 1
         }
 
+        override suspend fun updateDetails(id: String, merchant: String, category: String, note: String?): Int {
+            val current = items.value[id] ?: return 0
+            items.value = items.value + (id to current.copy(merchant = merchant, category = category, note = note))
+            return 1
+        }
+
         override suspend fun deleteById(id: String): Int {
             if (id !in items.value) return 0
             items.value = items.value - id

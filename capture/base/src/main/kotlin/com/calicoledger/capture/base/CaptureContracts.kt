@@ -6,6 +6,7 @@ enum class CaptureChannelType {
     NOTIFICATION,
     ACCESSIBILITY,
     BANK_SMS,
+    SCREENSHOT_AUTO,
     EMAIL_BILL,
     CSV_IMPORT,
 }

@@ -50,6 +50,9 @@ interface TransactionDao {
     @Query("UPDATE transactions SET category = :category, note = :note WHERE id = :id")
     suspend fun updateCategoryAndNote(id: String, category: String, note: String?): Int
 
+    @Query("UPDATE transactions SET merchant = :merchant, category = :category, note = :note WHERE id = :id")
+    suspend fun updateDetails(id: String, merchant: String, category: String, note: String?): Int
+
     @Query("DELETE FROM transactions WHERE id = :id")
     suspend fun deleteById(id: String): Int
 }

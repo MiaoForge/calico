@@ -1,5 +1,6 @@
 package com.calicoledger.core.pipeline
 
+import com.calicoledger.core.model.CaptureSource
 import com.calicoledger.core.model.Transaction
 import com.calicoledger.core.model.TransactionCategory
 import java.math.BigDecimal
@@ -18,9 +19,11 @@ sealed interface DeduplicationResult {
 class DeduplicationEngine(
     private val windowMs: Long = DEFAULT_WINDOW_MS,
     private val amountTolerance: BigDecimal = DEFAULT_AMOUNT_TOLERANCE,
+    private val enrichmentWindowMs: Long = DEFAULT_ENRICHMENT_WINDOW_MS,
 ) {
     init {
         require(windowMs >= 0L) { "windowMs must be non-negative: $windowMs" }
+        require(enrichmentWindowMs >= 0L) { "enrichmentWindowMs must be non-negative: $enrichmentWindowMs" }
         require(amountTolerance.signum() > 0) { "amountTolerance must be positive: $amountTolerance" }
     }
 
@@ -54,7 +57,10 @@ class DeduplicationEngine(
     private fun isMatch(existing: Transaction, candidate: Transaction): Boolean {
         if (existing.isExpense != candidate.isExpense) return false
         val timeDelta = abs(existing.timestampEpochMs - candidate.timestampEpochMs)
-        if (timeDelta > windowMs) return false
+        val allowEnrichmentWindow = CaptureSource.SCREENSHOT_OCR in candidate.mergedSources &&
+            isGenericMerchant(existing.merchant)
+        val maxWindowMs = if (allowEnrichmentWindow) maxOf(windowMs, enrichmentWindowMs) else windowMs
+        if (timeDelta > maxWindowMs) return false
 
         if (existing.originalCurrency == candidate.originalCurrency) {
             val originalDiff = existing.originalAmount.toBigDecimal()
@@ -155,7 +161,13 @@ class DeduplicationEngine(
 
     companion object {
         const val DEFAULT_WINDOW_MS: Long = 120_000L
+        const val DEFAULT_ENRICHMENT_WINDOW_MS: Long = 10 * 60_000L
         val DEFAULT_AMOUNT_TOLERANCE: BigDecimal = BigDecimal("0.01")
+
+        fun isGenericMerchant(merchant: String): Boolean {
+            val normalized = merchant.trim()
+            return normalized.isEmpty() || normalized in GENERIC_MERCHANTS
+        }
 
         private val GENERIC_MERCHANTS = setOf(
             "未知商户",
@@ -166,6 +178,8 @@ class DeduplicationEngine(
             "微信商户",
             "WeChat Pay",
             "WeChat Pay HK",
+            "财付通",
+            "Tenpay",
             "支付宝",
             "支付宝商户",
             "Alipay",

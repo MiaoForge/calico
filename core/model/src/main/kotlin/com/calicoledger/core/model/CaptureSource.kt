@@ -14,5 +14,6 @@ enum class CaptureSource(
     BANK_SMS(displayNameZh = "银行短信"),
     EMAIL_BILL(displayNameZh = "邮件账单"),
     CSV_IMPORT(displayNameZh = "CSV导入"),
+    SCREENSHOT_OCR(displayNameZh = "截图识别"),
     MANUAL(displayNameZh = "手动记账"),
 }

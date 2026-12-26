@@ -42,6 +42,13 @@ class StoreCompliantCapabilitiesProvider @Inject constructor(
             isPermissionGranted = false,
         ),
         CaptureChannelDescriptor(
+            type = CaptureChannelType.SCREENSHOT_AUTO,
+            displayNameZh = "截屏自动识别",
+            descriptionZh = "截屏支付回单时自动离线识别，非账单静默跳过",
+            isAvailableInFlavor = false,
+            isPermissionGranted = false,
+        ),
+        CaptureChannelDescriptor(
             type = CaptureChannelType.EMAIL_BILL,
             displayNameZh = "邮件账单导入",
             descriptionZh = "粘贴或解析银行电子账单邮件",
@@ -60,13 +67,17 @@ class StoreCompliantCapabilitiesProvider @Inject constructor(
     override fun isChannelGranted(type: CaptureChannelType): Boolean = when (type) {
         CaptureChannelType.NOTIFICATION -> isNotificationListenerEnabled()
         CaptureChannelType.EMAIL_BILL, CaptureChannelType.CSV_IMPORT -> true
-        CaptureChannelType.ACCESSIBILITY, CaptureChannelType.BANK_SMS -> false
+        CaptureChannelType.ACCESSIBILITY,
+        CaptureChannelType.BANK_SMS,
+        CaptureChannelType.SCREENSHOT_AUTO,
+        -> false
     }
 
     override fun createPermissionSettingsIntent(type: CaptureChannelType): Intent? = when (type) {
         CaptureChannelType.NOTIFICATION -> createNotificationListenerIntent()
         CaptureChannelType.ACCESSIBILITY,
         CaptureChannelType.BANK_SMS,
+        CaptureChannelType.SCREENSHOT_AUTO,
         CaptureChannelType.EMAIL_BILL,
         CaptureChannelType.CSV_IMPORT,
         -> null

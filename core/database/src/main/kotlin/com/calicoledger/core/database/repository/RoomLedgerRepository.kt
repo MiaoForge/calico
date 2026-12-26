@@ -69,6 +69,13 @@ class RoomLedgerRepository @Inject constructor(
         note: String?,
     ): Boolean = transactionDao.updateCategoryAndNote(id, category.name, note) > 0
 
+    override suspend fun updateTransactionDetails(
+        id: String,
+        merchant: String,
+        category: TransactionCategory,
+        note: String?,
+    ): Boolean = transactionDao.updateDetails(id, merchant, category.name, note) > 0
+
     override suspend fun dismissTransaction(id: String, log: CaptureLogEntity?): Boolean =
         transactionRunner.runInTransaction {
             val deleted = transactionDao.deleteById(id) > 0
