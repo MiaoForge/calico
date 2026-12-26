@@ -23,12 +23,14 @@ class BankSmsBroadcastReceiver : BroadcastReceiver() {
 
         // Concatenate multipart SMS segments into a single message body per sender.
         val groupedBySender = messages.groupBy { it.displayOriginatingAddress.orEmpty() }
-        val eventBus = runCatching {
+        val entryPoint = runCatching {
             EntryPointAccessors.fromApplication(
                 ctx.applicationContext,
                 CaptureEventBusEntryPoint::class.java,
-            ).captureEventBus()
+            )
         }.getOrNull() ?: return
+        val eventBus = entryPoint.captureEventBus()
+        val diagRecorder = entryPoint.captureDiagRecorder()
 
         for ((sender, segments) in groupedBySender) {
             val fullBody = segments.joinToString(separator = "") { it.messageBody.orEmpty() }
@@ -37,8 +39,12 @@ class BankSmsBroadcastReceiver : BroadcastReceiver() {
                 sender = sender,
                 body = fullBody,
                 timestampEpochMs = timestampMs,
-            ) ?: continue
-            eventBus.tryEmit(event)
+            )
+            // Privacy-safe metadata only; never log sender, SMS body, card digits, or amounts.
+            diagRecorder.record("sms received matched=${event != null}")
+            if (event != null) {
+                eventBus.tryEmit(event)
+            }
         }
     }
 }

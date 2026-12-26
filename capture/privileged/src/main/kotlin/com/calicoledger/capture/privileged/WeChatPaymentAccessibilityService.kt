@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import com.calicoledger.capture.base.CaptureDiagRecorder
 import com.calicoledger.capture.base.CaptureEventBusEntryPoint
 import com.calicoledger.capture.base.CheckoutSourceGroup
 import dagger.hilt.android.EntryPointAccessors
@@ -11,6 +12,11 @@ import dagger.hilt.android.EntryPointAccessors
 class WeChatPaymentAccessibilityService : AccessibilityService() {
 
     private val extractor = WeChatPaymentNodeExtractor()
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        recordDiag("a11y connected", lookupEntryPoint())
+    }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val currentEvent = event ?: return
@@ -20,6 +26,7 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
         val nowMs = System.currentTimeMillis()
         val collectedTexts = mutableListOf<String>()
         val activeRoot = rootInActiveWindow
+        val interactiveWindows = windows
         activeRoot?.let { root ->
             collectNodeTexts(root, collectedTexts, depth = 0)
         }
@@ -35,10 +42,12 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
             diagnostic.reason != "CHAT_SCREEN_REJECTED" && diagnostic.reason != "DEBOUNCED"
         ) {
             val fallbackTexts = mutableListOf<String>()
+            currentEvent.text?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+                ?.forEach(fallbackTexts::add)
             currentEvent.source?.let { sourceNode ->
                 collectNodeTexts(sourceNode, fallbackTexts, depth = 0)
             }
-            windows?.forEach { window ->
+            interactiveWindows?.forEach { window ->
                 val root = window.root ?: return@forEach
                 if (root != activeRoot && root.packageName?.toString() == pkgName) {
                     collectNodeTexts(root, fallbackTexts, depth = 0)
@@ -56,12 +65,7 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
             }
         }
 
-        val entryPoint = runCatching {
-            EntryPointAccessors.fromApplication(
-                applicationContext,
-                CaptureEventBusEntryPoint::class.java,
-            )
-        }.getOrNull()
+        val entryPoint = lookupEntryPoint()
 
         val capturedEvent = diagnostic.event
         val checkoutDraft = diagnostic.checkoutDraft
@@ -74,20 +78,34 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
             entryPoint?.pendingCheckoutDraftStore()?.recordDraft(checkoutDraft)
         }
 
-        // Privacy-safe structured diagnostics at INFO level for OEM ROMs (e.g. log.tag=I).
+        // Privacy-safe structured diagnostics at INFO level + debug ring buffer for OEM ROMs.
         // Never log raw screen text, merchant names, amounts, or chat content.
-        runCatching {
-            Log.i(
-                LOG_TAG,
-                "a11y pkg=$pkgName nodes=${diagnostic.rawNodeCount} reason=${diagnostic.reason} " +
-                    "pay=${diagnostic.hasPaymentMarker} checkout=${diagnostic.hasCheckoutMarker} " +
-                    "amt=${diagnostic.hasAmountMarker} hasDraft=${checkoutDraft != null}",
-            )
-        }
+        val diagLine = "a11y pkg=$pkgName evt=${currentEvent.eventType} activePkg=${activeRoot?.packageName} " +
+            "winCount=${interactiveWindows?.size ?: -1} nodes=${diagnostic.rawNodeCount} " +
+            "reason=${diagnostic.reason} pay=${diagnostic.hasPaymentMarker} " +
+            "checkout=${diagnostic.hasCheckoutMarker} amt=${diagnostic.hasAmountMarker} " +
+            "hasDraft=${checkoutDraft != null}"
+        recordDiag(diagLine, entryPoint)
     }
 
     override fun onInterrupt() {
         // No persistent state or queued feedback to interrupt.
+    }
+
+    private fun lookupEntryPoint(): CaptureEventBusEntryPoint? = runCatching {
+        EntryPointAccessors.fromApplication(
+            applicationContext,
+            CaptureEventBusEntryPoint::class.java,
+        )
+    }.getOrNull()
+
+    private fun recordDiag(line: String, entryPoint: CaptureEventBusEntryPoint?) {
+        val recorder = entryPoint?.captureDiagRecorder()
+        if (recorder != null) {
+            recorder.record(line)
+        } else {
+            runCatching { Log.i(LOG_TAG, line) }
+        }
     }
 
     private fun collectNodeTexts(
@@ -107,7 +125,7 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val LOG_TAG = "CalicoCapture"
+        private const val LOG_TAG = CaptureDiagRecorder.LOG_TAG
         private const val MAX_TREE_DEPTH = 30
         private const val MAX_COLLECTED_NODES = 180
     }

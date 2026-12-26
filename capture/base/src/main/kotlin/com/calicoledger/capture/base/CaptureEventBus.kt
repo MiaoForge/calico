@@ -1,6 +1,5 @@
 package com.calicoledger.capture.base
 
-import android.util.Log
 import com.calicoledger.core.model.RawCaptureEvent
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -13,7 +12,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class CaptureEventBus @Inject constructor() {
+class CaptureEventBus @Inject constructor(
+    private val diagRecorder: CaptureDiagRecorder,
+) {
+    constructor() : this(diagRecorder = CaptureDiagRecorder.noOp())
+
     private val _events = MutableSharedFlow<RawCaptureEvent>(
         replay = 0,
         extraBufferCapacity = 64,
@@ -35,13 +38,7 @@ class CaptureEventBus @Inject constructor() {
 
     private fun logEmit(event: RawCaptureEvent, ok: Boolean) {
         // Privacy-safe metadata only; never log event.rawText or event.title.
-        runCatching {
-            Log.i(LOG_TAG, "bus emit source=${event.source.name} id=${event.id} ok=$ok")
-        }
-    }
-
-    private companion object {
-        const val LOG_TAG = "CalicoCapture"
+        diagRecorder.record("bus emit source=${event.source.name} id=${event.id} ok=$ok")
     }
 }
 
@@ -50,4 +47,5 @@ class CaptureEventBus @Inject constructor() {
 interface CaptureEventBusEntryPoint {
     fun captureEventBus(): CaptureEventBus
     fun pendingCheckoutDraftStore(): PendingCheckoutDraftStore
+    fun captureDiagRecorder(): CaptureDiagRecorder
 }

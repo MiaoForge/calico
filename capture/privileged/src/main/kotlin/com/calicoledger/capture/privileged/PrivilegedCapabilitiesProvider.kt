@@ -29,7 +29,7 @@ class PrivilegedCapabilitiesProvider @Inject constructor(
         return baseProvider.getChannelDescriptors().map { descriptor ->
             when (descriptor.type) {
                 CaptureChannelType.ACCESSIBILITY -> descriptor.copy(
-                    descriptionZh = "仅识别微信支付完成页，不读聊天",
+                    descriptionZh = "仅识别微信与支付宝支付页，不读聊天",
                     isAvailableInFlavor = true,
                     isPermissionGranted = isAccessibilityServiceEnabled(),
                     requiresRestrictedSettingsHint = restrictedHint,

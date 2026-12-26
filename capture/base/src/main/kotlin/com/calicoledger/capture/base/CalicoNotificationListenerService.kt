@@ -10,6 +10,11 @@ class CalicoNotificationListenerService : NotificationListenerService() {
 
     private val filter = PaymentNotificationFilter()
 
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        recordDiag("notif listener connected", lookupEntryPoint())
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val statusBarNotification = sbn ?: return
         val pkg = statusBarNotification.packageName ?: return
@@ -45,12 +50,7 @@ class CalicoNotificationListenerService : NotificationListenerService() {
             hasTextLines = hasLines,
         )
 
-        val entryPoint = runCatching {
-            EntryPointAccessors.fromApplication(
-                applicationContext,
-                CaptureEventBusEntryPoint::class.java,
-            )
-        }.getOrNull()
+        val entryPoint = lookupEntryPoint()
 
         val sourceGroup = CheckoutSourceGroup.fromPackage(pkg)
         var emittedEvent = diagnostic.event
@@ -82,23 +82,35 @@ class CalicoNotificationListenerService : NotificationListenerService() {
             }
         }
 
-        // Privacy-safe structured diagnostics at INFO level for OEM ROMs (e.g. log.tag=I).
+        // Privacy-safe structured diagnostics at INFO level + debug ring buffer for OEM ROMs.
         // Never log raw notification text, titles, or amount digits.
-        runCatching {
-            Log.i(
-                LOG_TAG,
-                "notif pkg=$pkg hasLines=$hasLines groupSummary=$isGroupSummary " +
-                    "ongoing=${statusBarNotification.isOngoing} reason=$effectiveReason " +
-                    "pay=${diagnostic.hasTransactionVerb} amt=${diagnostic.hasAmountMarker} " +
-                    "hasDraft=$consumedDraft",
-            )
-        }
+        val diagLine = "notif pkg=$pkg hasLines=$hasLines groupSummary=$isGroupSummary " +
+            "ongoing=${statusBarNotification.isOngoing} reason=$effectiveReason " +
+            "pay=${diagnostic.hasTransactionVerb} amt=${diagnostic.hasAmountMarker} " +
+            "hasDraft=$consumedDraft"
+        recordDiag(diagLine, entryPoint)
 
         val eventToEmit = emittedEvent ?: return
         entryPoint?.captureEventBus()?.tryEmit(eventToEmit)
     }
 
+    private fun lookupEntryPoint(): CaptureEventBusEntryPoint? = runCatching {
+        EntryPointAccessors.fromApplication(
+            applicationContext,
+            CaptureEventBusEntryPoint::class.java,
+        )
+    }.getOrNull()
+
+    private fun recordDiag(line: String, entryPoint: CaptureEventBusEntryPoint?) {
+        val recorder = entryPoint?.captureDiagRecorder()
+        if (recorder != null) {
+            recorder.record(line)
+        } else {
+            runCatching { Log.i(LOG_TAG, line) }
+        }
+    }
+
     private companion object {
-        const val LOG_TAG = "CalicoCapture"
+        const val LOG_TAG = CaptureDiagRecorder.LOG_TAG
     }
 }
