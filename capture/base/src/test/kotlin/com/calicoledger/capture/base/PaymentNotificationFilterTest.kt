@@ -52,6 +52,33 @@ class PaymentNotificationFilterTest {
         )
         assertNotNull(unionPay)
         assertEquals(CaptureSource.BANK_NOTIFICATION, unionPay?.source)
+
+        val hsbcMobile = filter.filter(
+            packageName = "hk.com.hsbc.hsbchkmobilebanking",
+            title = "HSBC HK",
+            body = "You spent HK$ 128.00 at Tsui Wah.",
+            timestampEpochMs = baseTime,
+        )
+        assertNotNull(hsbcMobile)
+        assertEquals(CaptureSource.BANK_NOTIFICATION, hsbcMobile?.source)
+
+        val bochkAos = filter.filter(
+            packageName = "com.bochk.app.aos",
+            title = "中银香港",
+            body = "您已消费港币68.00",
+            timestampEpochMs = baseTime,
+        )
+        assertNotNull(bochkAos)
+        assertEquals(CaptureSource.BANK_NOTIFICATION, bochkAos?.source)
+
+        val bocPay = filter.filter(
+            packageName = "com.bochk.bocpay",
+            title = "BoC Pay",
+            body = "付款成功 HK$ 45.00",
+            timestampEpochMs = baseTime,
+        )
+        assertNotNull(bocPay)
+        assertEquals(CaptureSource.BANK_NOTIFICATION, bocPay?.source)
     }
 
     @Test

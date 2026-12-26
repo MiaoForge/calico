@@ -112,6 +112,11 @@ class PiiSanitizer {
             appliedRules.add(RedactionRule.CARD_NUMBER)
             "$MASK_PREFIX${match.groupValues[1]}"
         }
+        working = replaceAll(working, ELLIPSIS_MASKED_ACCOUNT_REGEX) { match ->
+            redactionCount++
+            appliedRules.add(RedactionRule.ACCOUNT_NUMBER)
+            "$MASK_PREFIX${match.groupValues[1]}"
+        }
         working = replaceAll(working, CARD_TAIL_REGEX) { match ->
             redactionCount++
             appliedRules.add(RedactionRule.CARD_NUMBER)
@@ -158,18 +163,19 @@ class PiiSanitizer {
         )
 
         private const val CURRENCY_TOKEN =
-            "(?:HK\\$|US\\$|JP¥|HKD|USD|JPY|EUR|RMB|CNY|人民币|港币|港元|美元|美金|日元|日圆|欧元|¥|￥|\\$|€)"
+            "(?:HK\\$|US\\$|JP¥|HKD|USD|JPY|EUR|RMB|CNY|人民幣|人民币|港幣|港币|港元|美元|美金|日元|日圓|日圆|歐元|欧元|¥|￥|\\$|€)"
         private const val AMOUNT_TOKEN =
             "[+-]?(?:\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,4})?|\\d+(?:\\.\\d{1,4})?)"
         private const val CURRENCY_SUFFIX =
-            "(?:元|人民币|港币|港元|美元|美金|日元|日圆|欧元|RMB|CNY|HKD|USD|JPY|EUR)"
+            "(?:元|人民幣|人民币|港幣|港币|港元|美元|美金|日元|日圓|日圆|歐元|欧元|RMB|CNY|HKD|USD|JPY|EUR)"
 
         private val BALANCE_REGEX = Regex(
-            pattern = "(?:账户余额|当前余额|可用余额|卡内余额|活期余额|储蓄余额|剩余余额|实时余额|余额|" +
+            pattern = "(?:賬戶餘額|當前餘額|可用餘額|活期餘額|儲蓄餘額|餘額|可用額度|信用額度|" +
+                "账户余额|当前余额|可用余额|卡内余额|活期余额|储蓄余额|剩余余额|实时余额|余额|" +
                 "当前可用额度|可用额度|剩余额度|信用额度|总额度|本期应还|账单余额|" +
                 "available\\s+balance|current\\s+balance|avl\\.?\\s*bal\\.?|balance|" +
                 "avail\\.?\\s*limit|remaining\\s+limit)" +
-                "[：:=\\s为是]*" +
+                "[：:=\\s为是為]*" +
                 "(?:$CURRENCY_TOKEN\\s*)?" +
                 AMOUNT_TOKEN +
                 "(?:\\s*$CURRENCY_SUFFIX)?",
@@ -219,7 +225,7 @@ class PiiSanitizer {
         )
 
         private val LABELED_ACCOUNT_NUMBER_REGEX = Regex(
-            pattern = "((?:银行账号|账号|账户号|卡号|Account\\s*(?:No\\.?|Number)?|Card\\s*(?:No\\.?|Number)?)\\s*[:：]?\\s*)" +
+            pattern = "((?:银行账号|銀行賬號|賬號|賬戶號|卡號|账号|账户号|卡号|Account\\s*(?:No\\.?|Number)?|Card\\s*(?:No\\.?|Number)?)\\s*[:：]?\\s*)" +
                 "((?:\\d[\\s\\-]?){6,19}\\d)",
             option = RegexOption.IGNORE_CASE,
         )
@@ -228,8 +234,10 @@ class PiiSanitizer {
 
         private val PARTIALLY_MASKED_CARD_REGEX = Regex("(?<!\\d)(?:\\d{4,6})?[*xX]{4,}(?:\\s*[*xX]{4,})*[\\s\\-]?(\\d{4})(?!\\d)")
 
+        private val ELLIPSIS_MASKED_ACCOUNT_REGEX = Regex("(?<!\\d)\\d{2,6}(?:[⋯…]{1,3}|\\.{2,4}|[*xX]{2,})(\\d{3,4})(?!\\d)")
+
         private val CARD_TAIL_REGEX = Regex(
-            pattern = "(尾号\\s*(?:为)?\\s*|ending\\s+in\\s+|last\\s*4\\s*[:：]?\\s*)(?!\\*{4})(\\d{4})(?!\\d)",
+            pattern = "(尾[号號]\\s*(?:为|為)?\\s*|ending\\s+in\\s+|last\\s*4\\s*[:：]?\\s*)(?!\\*{4})(\\d{4})(?!\\d)",
             option = RegexOption.IGNORE_CASE,
         )
     }

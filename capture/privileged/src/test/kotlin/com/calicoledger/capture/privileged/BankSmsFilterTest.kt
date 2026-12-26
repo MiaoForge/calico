@@ -35,6 +35,27 @@ class BankSmsFilterTest {
     }
 
     @Test
+    fun extractsBochkTraditionalChineseAndMainlandPrefixCurrencyWithTdOptOut() {
+        val bochk = filter.filter(
+            sender = "BOCHK",
+            body = "【中銀香港】中銀香港：12月26日賬戶 012⋯981自動轉賬港元 6.63至 Wechat P** H* L****** (WeChat Pay...)。",
+            timestampEpochMs = baseTime,
+        )
+        assertNotNull(bochk)
+        assertEquals(CaptureSource.BANK_SMS, bochk?.source)
+        assertTrue(bochk?.rawText?.contains("港元 6.63") == true)
+
+        val cmbTd = filter.filter(
+            sender = "95555",
+            body = "【招商银行】您尾号8842卡12月26日网上交易人民币29.90，商户：瑞幸咖啡。回复TD退订",
+            timestampEpochMs = baseTime,
+        )
+        assertNotNull(cmbTd)
+        assertEquals(CaptureSource.BANK_SMS, cmbTd?.source)
+        assertTrue(cmbTd?.rawText?.contains("人民币29.90") == true)
+    }
+
+    @Test
     fun rejectsOtpMarketingLoginAndUnknownSenders() {
         assertNull(filter.filter("95555", "【招商银行】您的验证码为824193，5分钟内有效。", baseTime))
         assertNull(filter.filter("95555", "【招商银行】消费金额验证OTP 123456，金额¥500.00", baseTime))

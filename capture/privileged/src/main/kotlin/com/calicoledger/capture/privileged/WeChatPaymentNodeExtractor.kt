@@ -244,6 +244,7 @@ class WeChatPaymentNodeExtractor(
         if (AMOUNT_WITH_CURRENCY_REGEX.matches(text) || BARE_NUMBER_REGEX.matches(text)) return false
         if (ACCOUNT_KEYWORDS.any { text.contains(it) }) return false
         if (DATE_LIKE_REGEX.containsMatchIn(text)) return false
+        if (EXCHANGE_RATE_FORMULA_REGEX.containsMatchIn(text)) return false
         if (NOISE_SUBSTRINGS.any { text.contains(it) }) return false
         return true
     }
@@ -287,6 +288,11 @@ class WeChatPaymentNodeExtractor(
             "交易成功",
             "交易完成",
             "微信支付凭证",
+            "WeChat Pay HK Receipt",
+            "WeChat Pay Receipt",
+            "Payment Successful",
+            "Paid Successfully",
+            "Transaction Successful",
         )
 
         private val CHECKOUT_CONFIRMATION_MARKERS = setOf(
@@ -304,9 +310,18 @@ class WeChatPaymentNodeExtractor(
             "选择支付方式",
         )
 
-        private val MERCHANT_LABEL_NODES = setOf("收款方", "商户", "商家", "向商家付款", "向商户付款", "收款方名称")
-        private val ACCOUNT_LABEL_NODES = setOf("付款方式", "支付方式", "扣款账户", "收/付款方式")
-        private val ACCOUNT_KEYWORDS = listOf("零钱", "花呗", "余额宝", "信用卡", "储蓄卡", "借记卡", "银行卡", "银行", "尾号")
+        private val MERCHANT_LABEL_NODES = setOf(
+            "收款方", "商户", "商家", "向商家付款", "向商户付款", "收款方名称",
+            "Merchant Name", "Merchant", "Payee",
+        )
+        private val ACCOUNT_LABEL_NODES = setOf(
+            "付款方式", "支付方式", "扣款账户", "收/付款方式",
+            "Payment Method", "Paid With",
+        )
+        private val ACCOUNT_KEYWORDS = listOf(
+            "零钱", "花呗", "余额宝", "信用卡", "储蓄卡", "借记卡", "银行卡", "银行", "尾号",
+            "BOCHK", "HSBC", "PayMe", "Octopus",
+        )
 
         private val UI_NOISE_NODES = setOf(
             "完成",
@@ -337,6 +352,15 @@ class WeChatPaymentNodeExtractor(
             "面容支付",
             "使用密码",
             "选择支付方式",
+            "Amount",
+            "List Price",
+            "Exchange Rate",
+            "Details",
+            "Done",
+            "Close",
+            "Back",
+            "WeChat Pay HK Receipt",
+            "WeChat Pay Receipt",
         )
 
         private val NOISE_SUBSTRINGS = listOf(
@@ -358,11 +382,16 @@ class WeChatPaymentNodeExtractor(
             "验证指纹",
             "使用密码",
             "请输入",
+            "Received WePoints",
         )
 
         private val BARE_NUMBER_REGEX = Regex("^[+-]?(?:\\d{1,3}(?:,\\d{3})*|\\d+)(?:\\.\\d{1,2})?$")
         private val BARE_DECIMAL_AMOUNT_REGEX = Regex("^[+-]?(?:\\d{1,3}(?:,\\d{3})*|\\d+)\\.\\d{1,2}$")
         private val DATE_LIKE_REGEX = Regex("^\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}")
+        private val EXCHANGE_RATE_FORMULA_REGEX = Regex(
+            "^\\d+(?:\\.\\d+)?\\s*[A-Z]{3}\\s*=\\s*\\d+(?:\\.\\d+)?\\s*[A-Z]{3}$",
+            option = RegexOption.IGNORE_CASE,
+        )
 
         private val AMOUNT_WITH_CURRENCY_REGEX = Regex(
             "(?:HK\\$|US\\$|JP¥|¥|￥|\\$|€|RMB|CNY|HKD|USD|JPY|EUR)\\s*\\d+(?:,\\d{3})*(?:\\.\\d{1,2})?|" +

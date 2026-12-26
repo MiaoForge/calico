@@ -163,7 +163,10 @@ class PaymentNotificationFilter(
             "com.cib.cibmb" to CaptureSource.BANK_NOTIFICATION,
             "com.hsbc.hsbcchina" to CaptureSource.BANK_NOTIFICATION,
             "hk.com.hsbc.hsbchk" to CaptureSource.BANK_NOTIFICATION,
+            "hk.com.hsbc.hsbchkmobilebanking" to CaptureSource.BANK_NOTIFICATION,
             "com.bochk.app.bop" to CaptureSource.BANK_NOTIFICATION,
+            "com.bochk.app.aos" to CaptureSource.BANK_NOTIFICATION,
+            "com.bochk.bocpay" to CaptureSource.BANK_NOTIFICATION,
             "com.hangseng.rbmobile" to CaptureSource.BANK_NOTIFICATION,
         )
 

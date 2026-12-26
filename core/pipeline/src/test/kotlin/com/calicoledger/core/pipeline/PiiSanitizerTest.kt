@@ -101,4 +101,20 @@ class PiiSanitizerTest {
         assertEquals(0, result.redactionCount)
         assertTrue(result.appliedRules.isEmpty())
     }
+
+    @Test
+    fun masksHongKongEllipsisAccountAndTraditionalChineseBalances() {
+        val bochk = sanitizer.sanitize(
+            "【中銀香港】中銀香港：12月26日賬戶 012⋯981自動轉賬港元 6.63至 Wechat P** H* L****** (WeChat Pay...)，賬戶餘額港幣 12,345.67。",
+        )
+        assertFalse("Leading digits leaked: ${bochk.text}", bochk.text.contains("012"))
+        assertTrue("Expected masked tail: ${bochk.text}", bochk.text.contains("****981"))
+        assertFalse("Balance leaked: ${bochk.text}", bochk.text.contains("12,345.67"))
+        assertTrue(bochk.text.contains("6.63"))
+        assertTrue(RedactionRule.ACCOUNT_NUMBER in bochk.appliedRules)
+        assertTrue(RedactionRule.BALANCE_AMOUNT in bochk.appliedRules)
+
+        val tradTail = sanitizer.sanitize("尾號8842消費港幣 28.00")
+        assertTrue(tradTail.text.contains("尾號****8842"))
+    }
 }

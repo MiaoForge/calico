@@ -114,6 +114,43 @@ class WeChatPaymentNodeExtractorTest {
     }
 
     @Test
+    fun extractsWeChatPayHkEnglishReceiptPrefersHkdAmountAndParsesShopping() {
+        val hkReceiptNodes = listOf(
+            "WeChat Pay HK Receipt",
+            "Amount",
+            "HK$",
+            "6.63",
+            "List Price",
+            "¥5.60",
+            "Exchange Rate",
+            "1CNY=1.18423HKD",
+            "Merchant Name",
+            "拼多多平台商户",
+            "Payment Method",
+            "BOCHK(9981)",
+            "Details",
+            "Received WePoints: 6",
+        )
+
+        val diag = extractor.extractWithDiagnostics("com.tencent.mm", hkReceiptNodes, baseTime)
+        assertEquals("CAPTURED", diag.reason)
+        val event = diag.event
+        assertNotNull(event)
+        assertEquals(CaptureSource.WECHAT_ACCESSIBILITY, event?.source)
+        assertTrue("Expected HK$ 6.63 in ${event?.rawText}", event?.rawText?.contains("HK$ 6.63") == true)
+        assertTrue("Expected 拼多多平台商户 in ${event?.rawText}", event?.rawText?.contains("拼多多平台商户") == true)
+        assertTrue("Expected BOCHK(9981) in ${event?.rawText}", event?.rawText?.contains("BOCHK(9981)") == true)
+
+        val parsed = parser.parse(event!!.rawText, event.source)
+        assertNotNull(parsed)
+        assertEquals(663L, parsed?.originalAmountMinor)
+        assertEquals(com.calicoledger.core.model.CurrencyCode.HKD, parsed?.originalCurrency)
+        assertEquals("拼多多平台商户", parsed?.merchant)
+        assertEquals(com.calicoledger.core.model.TransactionCategory.SHOPPING, parsed?.category)
+        assertTrue(parsed?.isExpense == true)
+    }
+
+    @Test
     fun rejectsNonWhitelistedPackagesChatScreensAndIncompleteNodes() {
         val paymentNodes = listOf("支付成功", "¥42.50", "星巴克")
         val nonWhitelist = extractor.extractWithDiagnostics("com.example.random", paymentNodes, baseTime)

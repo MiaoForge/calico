@@ -164,8 +164,12 @@ class DeduplicationEngine(
             "支出",
             "微信支付",
             "微信商户",
+            "WeChat Pay",
+            "WeChat Pay HK",
             "支付宝",
             "支付宝商户",
+            "Alipay",
+            "AlipayHK",
             "银行卡消费",
             "银行卡",
             "扫码支付",
@@ -182,7 +186,7 @@ class DeduplicationEngine(
 
         private val CARD_TYPE_KEYWORDS = listOf("信用卡", "储蓄卡", "借记卡", "白金卡", "Credit", "Debit")
         private val BANK_OR_WALLET_KEYWORDS = listOf(
-            "招商", "招行", "工商", "工行", "建设", "建行", "中国银行", "中行",
+            "招商", "招行", "工商", "工行", "建设", "建行", "中国银行", "中行", "中银", "BOCHK",
             "交通", "交行", "农业", "农行", "汇丰", "HSBC", "微信零钱", "花呗", "余额宝", "八达通",
         )
     }

@@ -160,6 +160,32 @@ class RegexExpenseParserTest {
     }
 
     @Test
+    fun parsesBochkTraditionalChineseAndMainlandPrefixCurrencySms() {
+        val bochk = sanitizeAndParse(
+            raw = "【中銀香港】中銀香港：12月26日賬戶 012⋯981自動轉賬港元 6.63至 Wechat P** H* L****** (WeChat Pay...)。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(bochk)
+        assertEquals(663L, bochk?.originalAmountMinor)
+        assertEquals(CurrencyCode.HKD, bochk?.originalCurrency)
+        assertTrue(bochk?.isExpense == true)
+        assertTrue("Expected 中银香港 in ${bochk?.account}", bochk?.account?.contains("中银香港") == true)
+        assertTrue("Expected ****981 in ${bochk?.account}", bochk?.account?.contains("****981") == true)
+        assertEquals("WeChat Pay", bochk?.merchant)
+
+        val cmbTd = sanitizeAndParse(
+            raw = "【招商银行】您尾号8842卡12月26日网上交易人民币29.90，商户：瑞幸咖啡。回复TD退订",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(cmbTd)
+        assertEquals(2990L, cmbTd?.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, cmbTd?.originalCurrency)
+        assertTrue(cmbTd?.isExpense == true)
+        assertEquals("瑞幸咖啡", cmbTd?.merchant)
+        assertEquals("招商银行 ****8842", cmbTd?.account)
+    }
+
+    @Test
     fun rejectsNonTransactionMessages() {
         val noiseSamples = listOf(
             "【招商银行】您的验证码为824193，5分钟内有效。",

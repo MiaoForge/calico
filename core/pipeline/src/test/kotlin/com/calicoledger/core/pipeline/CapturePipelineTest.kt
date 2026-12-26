@@ -156,4 +156,42 @@ class CapturePipelineTest {
         ) as CapturePipelineResult.Ignored
         assertEquals(CaptureIgnoreReason.MISSING_FX_RATE, missingRate.reason)
     }
+
+    @Test
+    fun mergesBochkTraditionalSmsAndWeChatPayHkReceiptWithinWindow() = runTest {
+        val pipeline = CapturePipeline(primaryCurrency = CurrencyCode.CNY, currencyConverter = converter)
+
+        val smsEvent = RawCaptureEvent(
+            id = "bochk-sms-1",
+            source = CaptureSource.BANK_SMS,
+            title = "BOCHK",
+            rawText = "【中銀香港】中銀香港：12月26日賬戶 012⋯981自動轉賬港元 6.63至 Wechat P** H* L****** (WeChat Pay...)。",
+            timestampEpochMs = baseTime,
+        )
+        val firstResult = pipeline.process(smsEvent) as CapturePipelineResult.Captured
+        val firstTxn = (firstResult.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals(663L, firstTxn.originalAmountMinor)
+        assertEquals(CurrencyCode.HKD, firstTxn.originalCurrency)
+        assertEquals("WeChat Pay", firstTxn.merchant)
+        assertFalse(firstResult.sanitizedText.text.contains("012"))
+
+        val a11yEvent = RawCaptureEvent(
+            id = "wx-hk-a11y-1",
+            source = CaptureSource.WECHAT_ACCESSIBILITY,
+            title = "微信支付完成页",
+            rawText = "微信支付：支付成功，商户：拼多多平台商户，实付HK$ 6.63，付款方式：BOCHK(9981)",
+            timestampEpochMs = baseTime + 15_000L,
+        )
+        val secondResult = pipeline.process(a11yEvent, existingCandidates = listOf(firstTxn)) as CapturePipelineResult.Captured
+        assertTrue(secondResult.deduplicationResult is DeduplicationResult.Merged)
+        val merged = (secondResult.deduplicationResult as DeduplicationResult.Merged).mergedTransaction
+        assertEquals(663L, merged.originalAmountMinor)
+        assertEquals(CurrencyCode.HKD, merged.originalCurrency)
+        assertEquals("拼多多平台商户", merged.merchant)
+        assertEquals(TransactionCategory.SHOPPING, merged.category)
+        assertEquals(
+            listOf(CaptureSource.BANK_SMS, CaptureSource.WECHAT_ACCESSIBILITY),
+            merged.mergedSources,
+        )
+    }
 }
