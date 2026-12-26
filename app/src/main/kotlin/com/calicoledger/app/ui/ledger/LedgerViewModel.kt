@@ -187,6 +187,10 @@ class LedgerViewModel @Inject constructor(
         }
     }
 
+    fun scheduleDelayedDebugCapture() {
+        ingestionManager.scheduleDelayedDebugCapture(delayMs = 3_000L)
+    }
+
     fun confirmPending(
         transactionId: String,
         category: TransactionCategory,
@@ -199,6 +203,7 @@ class LedgerViewModel @Inject constructor(
                 note = note?.trim()?.takeIf { it.isNotEmpty() },
             )
             ledgerRepository.confirmTransaction(transactionId)
+            ingestionManager.cancelAlerts(transactionId)
             closePendingSheet()
         }
     }
@@ -216,6 +221,7 @@ class LedgerViewModel @Inject constructor(
                     timestampEpochMs = System.currentTimeMillis(),
                 ),
             )
+            ingestionManager.cancelAlerts(transaction.id)
             closePendingSheet()
         }
     }

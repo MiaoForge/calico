@@ -1,5 +1,7 @@
 package com.calicoledger.app.di
 
+import com.calicoledger.app.alert.FloatingConfirmPresenter
+import com.calicoledger.app.alert.NoOpFloatingConfirmPresenter
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
 import com.calicoledger.capture.base.StoreCompliantCapabilitiesProvider
 import dagger.Binds
@@ -17,4 +19,10 @@ abstract class FlavorCaptureModule {
     abstract fun bindCaptureCapabilitiesProvider(
         impl: StoreCompliantCapabilitiesProvider,
     ): CaptureCapabilitiesProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindFloatingConfirmPresenter(
+        impl: NoOpFloatingConfirmPresenter,
+    ): FloatingConfirmPresenter
 }

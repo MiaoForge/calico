@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +81,7 @@ fun CalicoAppShell(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     var currentTab by remember { mutableStateOf(CalicoTab.LEDGER) }
+    var openPermissionsSheetNonce by remember { mutableIntStateOf(0) }
 
     val ledgerState by ledgerViewModel.uiState.collectAsState()
     val aiState by aiInsightsViewModel.uiState.collectAsState()
@@ -128,7 +130,58 @@ fun CalicoAppShell(
                     CalicoTab.CAPTURE -> CaptureCenterScreen(
                         state = captureState,
                         onRefreshPermissions = captureCenterViewModel::refreshPermissions,
-                        onToggleChannel = captureCenterViewModel::setChannelEnabled,
+                        onOpenPermissionsInSettings = {
+                            openPermissionsSheetNonce++
+                            currentTab = CalicoTab.SETTINGS
+                        },
+                        onOpenPendingTransaction = ledgerViewModel::openPendingTransaction,
+                        onConfirmPendingTransaction = captureCenterViewModel::confirmPendingTransaction,
+                        onDismissPendingTransaction = captureCenterViewModel::dismissPendingTransaction,
+                        onOpenEmailImport = captureCenterViewModel::openEmailImportDialog,
+                        onCloseEmailImport = captureCenterViewModel::closeEmailImportDialog,
+                        onSubmitEmailSnippet = captureCenterViewModel::importEmailSnippet,
+                        onImportCsvText = captureCenterViewModel::importCsvText,
+                        onClearLogs = captureCenterViewModel::clearLogs,
+                        onDismissStatus = captureCenterViewModel::clearStatusMessage,
+                    )
+
+                    CalicoTab.SETTINGS -> SettingsScreen(
+                        state = settingsState,
+                        captureState = captureState,
+                        openPermissionsSheetNonce = openPermissionsSheetNonce,
+                        onSelectPrimaryCurrency = settingsViewModel::setPrimaryCurrency,
+                        onSelectSecondaryCurrency = settingsViewModel::setSecondaryCurrency,
+                        onUpdateBudget = settingsViewModel::updateBudget,
+                        onOverrideRate = settingsViewModel::overrideRate,
+                        onRefreshRates = settingsViewModel::triggerFxRateRefresh,
+                        onSelectThemeMode = settingsViewModel::setThemeMode,
+                        onToggleAiEnabled = settingsViewModel::setAiEnabled,
+                        onAiBaseUrlChange = settingsViewModel::updateAiBaseUrlInput,
+                        onAiModelChange = settingsViewModel::updateAiModelInput,
+                        onApiKeyChange = settingsViewModel::updateApiKeyInput,
+                        onSaveAiSettings = settingsViewModel::saveAiSettings,
+                        onClearApiKey = settingsViewModel::clearStoredApiKey,
+                        onTestConnection = settingsViewModel::testAiConnection,
+                        onRefreshAlertPermissions = settingsViewModel::refreshAlertPermissions,
+                        onToggleBannerAlert = settingsViewModel::setCaptureBannerAlertEnabled,
+                        onToggleFloatingConfirm = settingsViewModel::setFloatingConfirmEnabled,
+                        onNotificationPermissionResult = settingsViewModel::onNotificationPermissionResult,
+                        onOpenNotificationSettings = {
+                            launchSettingsIntentWithFallback(
+                                context = context,
+                                primaryIntent = settingsViewModel.createNotificationSettingsIntent(),
+                                fallbackIntent = settingsViewModel.createAppDetailsSettingsIntent(),
+                            )
+                        },
+                        onOpenOverlaySettings = {
+                            launchSettingsIntentWithFallback(
+                                context = context,
+                                primaryIntent = settingsViewModel.createOverlaySettingsIntent(),
+                                fallbackIntent = settingsViewModel.createAppDetailsSettingsIntent(),
+                            )
+                        },
+                        onRefreshCapturePermissions = captureCenterViewModel::refreshPermissions,
+                        onToggleCaptureChannel = captureCenterViewModel::setChannelEnabled,
                         onRequestChannelSettings = { channel ->
                             val launched = launchSettingsIntentWithFallback(
                                 context = context,
@@ -150,36 +203,13 @@ fun CalicoAppShell(
                         },
                         onSmsPermissionResult = captureCenterViewModel::onSmsPermissionResult,
                         onDismissSmsDeniedDialog = captureCenterViewModel::dismissSmsDeniedDialog,
-                        onOpenEmailImport = captureCenterViewModel::openEmailImportDialog,
-                        onCloseEmailImport = captureCenterViewModel::closeEmailImportDialog,
-                        onSubmitEmailSnippet = captureCenterViewModel::importEmailSnippet,
-                        onImportCsvText = captureCenterViewModel::importCsvText,
-                        onClearLogs = captureCenterViewModel::clearLogs,
-                        onDismissStatus = captureCenterViewModel::clearStatusMessage,
-                    )
-
-                    CalicoTab.SETTINGS -> SettingsScreen(
-                        state = settingsState,
-                        onSelectPrimaryCurrency = settingsViewModel::setPrimaryCurrency,
-                        onSelectSecondaryCurrency = settingsViewModel::setSecondaryCurrency,
-                        onUpdateBudget = settingsViewModel::updateBudget,
-                        onOverrideRate = settingsViewModel::overrideRate,
-                        onRefreshRates = settingsViewModel::triggerFxRateRefresh,
-                        onSelectThemeMode = settingsViewModel::setThemeMode,
-                        onToggleAiEnabled = settingsViewModel::setAiEnabled,
-                        onAiBaseUrlChange = settingsViewModel::updateAiBaseUrlInput,
-                        onAiModelChange = settingsViewModel::updateAiModelInput,
-                        onApiKeyChange = settingsViewModel::updateApiKeyInput,
-                        onSaveAiSettings = settingsViewModel::saveAiSettings,
-                        onClearApiKey = settingsViewModel::clearStoredApiKey,
-                        onTestConnection = settingsViewModel::testAiConnection,
                         onBuildExportCsv = settingsViewModel::buildExportCsv,
                         onExportDone = settingsViewModel::notifyExportDone,
                         onImportCsvText = settingsViewModel::importCsvText,
-                        onJumpToCapture = { currentTab = CalicoTab.CAPTURE },
                         onReplayOnboarding = settingsViewModel::replayOnboarding,
                         onDebugSimulateCapture = { ledgerViewModel.simulateNextCapture() },
                         onDebugSimulateDedup = { ledgerViewModel.simulateCapture(SimulationScenario.CROSS_CHANNEL_DEDUP) },
+                        onDebugDelayedCapture = { ledgerViewModel.scheduleDelayedDebugCapture() },
                         onDebugLoadSamples = ledgerViewModel::loadSampleTransactions,
                         onDismissStatus = settingsViewModel::clearStatusMessage,
                     )

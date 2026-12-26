@@ -1,5 +1,12 @@
 package com.calicoledger.app.data
 
+import android.content.Context
+import android.content.Intent
+import com.calicoledger.app.MainActivity
+import com.calicoledger.app.alert.BackgroundCaptureAlertRoute
+import com.calicoledger.app.alert.CaptureAlertNotificationManager
+import com.calicoledger.app.alert.CaptureAlertRouter
+import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.capture.base.CaptureEventBus
 import com.calicoledger.core.ai.LedgerAiParser
@@ -10,14 +17,19 @@ import com.calicoledger.core.model.CaptureSource
 import com.calicoledger.core.model.CurrencyConverter
 import com.calicoledger.core.model.RawCaptureEvent
 import com.calicoledger.core.model.Transaction
+import com.calicoledger.core.model.TransactionCategory
 import com.calicoledger.core.pipeline.CapturePipeline
 import com.calicoledger.core.pipeline.CapturePipelineResult
 import com.calicoledger.core.pipeline.DeduplicationEngine
 import com.calicoledger.core.pipeline.DeduplicationResult
 import com.calicoledger.core.pipeline.PiiSanitizer
 import com.calicoledger.core.pipeline.RegexExpenseParser
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +55,7 @@ data class PendingCapturePreview(
 
 @Singleton
 class CaptureIngestionManager @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val eventBus: CaptureEventBus,
     private val ledgerRepository: LedgerRepository,
     private val preferencesRepository: UserPreferencesRepository,
@@ -50,13 +63,18 @@ class CaptureIngestionManager @Inject constructor(
     private val deduplicationEngine: DeduplicationEngine,
     private val regexExpenseParser: RegexExpenseParser,
     private val ledgerAiParser: LedgerAiParser,
+    private val appForegroundTracker: AppForegroundTracker,
+    private val alertNotificationManager: CaptureAlertNotificationManager,
+    private val floatingConfirmPresenter: FloatingConfirmPresenter,
 ) {
     private var collectorJob: Job? = null
+    private var actionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _latestPendingPreview = MutableStateFlow<PendingCapturePreview?>(null)
     val latestPendingPreview: StateFlow<PendingCapturePreview?> = _latestPendingPreview.asStateFlow()
 
     fun start(scope: CoroutineScope) {
+        actionScope = scope
         if (collectorJob?.isActive == true) return
         collectorJob = scope.launch {
             ledgerRepository.ensureDefaultRatesSeeded(System.currentTimeMillis())
@@ -68,6 +86,73 @@ class CaptureIngestionManager @Inject constructor(
 
     fun clearPendingPreview() {
         _latestPendingPreview.value = null
+    }
+
+    fun clearPendingPreviewIfMatches(transactionId: String) {
+        if (_latestPendingPreview.value?.transaction?.id == transactionId) {
+            _latestPendingPreview.value = null
+        }
+    }
+
+    fun cancelAlerts(transactionId: String) {
+        alertNotificationManager.cancel(transactionId)
+        floatingConfirmPresenter.dismiss(transactionId)
+    }
+
+    fun openPendingTransactionById(transactionId: String) {
+        actionScope.launch {
+            val txn = ledgerRepository.getTransactionById(transactionId) ?: return@launch
+            if (txn.isConfirmed) {
+                cancelAlerts(transactionId)
+                return@launch
+            }
+            cancelAlerts(transactionId)
+            _latestPendingPreview.value = PendingCapturePreview(
+                transaction = txn,
+                sanitizedText = "已完成本地隐私脱敏（卡号仅保留尾号，余额与手机已移除）",
+                redactionCount = 0,
+                usedFallbackParser = false,
+                isMerged = txn.mergedSources.size > 1,
+            )
+        }
+    }
+
+    suspend fun confirmFromBackground(transactionId: String, category: TransactionCategory?) {
+        val txn = ledgerRepository.getTransactionById(transactionId) ?: return
+        if (category != null && category != txn.category) {
+            ledgerRepository.updateTransactionCategoryAndNote(
+                id = transactionId,
+                category = category,
+                note = txn.note,
+            )
+        }
+        ledgerRepository.confirmTransaction(transactionId)
+        clearPendingPreviewIfMatches(transactionId)
+        cancelAlerts(transactionId)
+    }
+
+    suspend fun dismissFromBackground(transactionId: String) {
+        val txn = ledgerRepository.getTransactionById(transactionId)
+        val log = txn?.let {
+            CaptureLogEntity(
+                id = "log-dismiss-${UUID.randomUUID()}",
+                source = it.mergedSources.first().name,
+                sanitizedPreview = "${it.merchant} ${it.originalAmount.toDisplayString()}",
+                status = CaptureLogStatus.DISMISSED.name,
+                linkedTransactionId = it.id,
+                timestampEpochMs = System.currentTimeMillis(),
+            )
+        }
+        ledgerRepository.dismissTransaction(id = transactionId, log = log)
+        clearPendingPreviewIfMatches(transactionId)
+        cancelAlerts(transactionId)
+    }
+
+    fun scheduleDelayedDebugCapture(delayMs: Long = 3_000L) {
+        actionScope.launch {
+            delay(delayMs)
+            simulateCapture(SimulationScenario.WECHAT_COFFEE)
+        }
     }
 
     suspend fun ingestExternalEvents(events: List<RawCaptureEvent>): Int {
@@ -213,8 +298,65 @@ class CaptureIngestionManager @Inject constructor(
                     isMerged = isMerged,
                 )
                 _latestPendingPreview.value = preview
+                dispatchBackgroundAlertIfNeeded(preview, prefs)
                 preview
             }
+        }
+    }
+
+    private fun dispatchBackgroundAlertIfNeeded(
+        preview: PendingCapturePreview,
+        prefs: UserPreferences,
+    ) {
+        val route = CaptureAlertRouter.resolveRoute(
+            isForeground = appForegroundTracker.isForeground,
+            floatingSupported = floatingConfirmPresenter.isFeatureSupported,
+            canDrawOverlay = floatingConfirmPresenter.canDrawOverlay(),
+            floatingEnabled = prefs.floatingConfirmEnabled,
+            bannerEnabled = prefs.captureBannerAlertEnabled,
+        )
+
+        when (route) {
+            BackgroundCaptureAlertRoute.NONE -> Unit
+
+            BackgroundCaptureAlertRoute.FLOATING_OVERLAY -> {
+                val shown = floatingConfirmPresenter.show(
+                    preview = preview,
+                    onConfirm = { txnId, category ->
+                        actionScope.launch { confirmFromBackground(txnId, category) }
+                    },
+                    onDismiss = { txnId ->
+                        actionScope.launch { dismissFromBackground(txnId) }
+                    },
+                    onOpenDetail = { txnId ->
+                        launchMainActivityForPending(txnId)
+                    },
+                    onTimeoutWithoutAction = { timedOutPreview ->
+                        if (prefs.captureBannerAlertEnabled) {
+                            alertNotificationManager.showPendingCapture(timedOutPreview)
+                        }
+                    },
+                )
+                if (!shown && prefs.captureBannerAlertEnabled) {
+                    alertNotificationManager.showPendingCapture(preview)
+                }
+            }
+
+            BackgroundCaptureAlertRoute.HEADS_UP_NOTIFICATION -> {
+                alertNotificationManager.showPendingCapture(preview)
+            }
+        }
+    }
+
+    private fun launchMainActivityForPending(transactionId: String) {
+        runCatching {
+            val intent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP
+                putExtra(CaptureAlertNotificationManager.EXTRA_PENDING_TXN_ID, transactionId)
+            }
+            context.startActivity(intent)
         }
     }
 

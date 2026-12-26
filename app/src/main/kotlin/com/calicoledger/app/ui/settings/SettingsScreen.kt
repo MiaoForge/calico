@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Radar
@@ -37,6 +38,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,8 +60,11 @@ import androidx.compose.ui.unit.sp
 import com.calicoledger.app.BuildConfig
 import com.calicoledger.app.R
 import com.calicoledger.app.data.ThemeMode
+import com.calicoledger.app.ui.capture.CaptureCenterUiState
+import com.calicoledger.app.ui.components.CaptureChannelStatusCalculator
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
+import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.model.CurrencyCode
 import com.calicoledger.core.model.CurrencyRate
 import com.calicoledger.core.model.MoneyAmount
@@ -68,6 +73,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
+    captureState: CaptureCenterUiState,
+    openPermissionsSheetNonce: Int = 0,
     onSelectPrimaryCurrency: (CurrencyCode) -> Unit,
     onSelectSecondaryCurrency: (CurrencyCode) -> Unit,
     onUpdateBudget: (String) -> Unit,
@@ -81,13 +88,25 @@ fun SettingsScreen(
     onSaveAiSettings: () -> Unit,
     onClearApiKey: () -> Unit,
     onTestConnection: () -> Unit,
+    onRefreshAlertPermissions: () -> Unit,
+    onToggleBannerAlert: (Boolean) -> Unit,
+    onToggleFloatingConfirm: (Boolean) -> Unit,
+    onNotificationPermissionResult: (Boolean) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onRefreshCapturePermissions: () -> Unit,
+    onToggleCaptureChannel: (CaptureChannelType, Boolean) -> Unit,
+    onRequestChannelSettings: (CaptureChannelType) -> Unit,
+    onOpenAppDetailsSettings: () -> Unit,
+    onSmsPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
+    onDismissSmsDeniedDialog: () -> Unit,
     onBuildExportCsv: suspend () -> Pair<String, Int>,
     onExportDone: (Int) -> Unit,
     onImportCsvText: (String) -> Unit,
-    onJumpToCapture: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onDebugSimulateCapture: () -> Unit,
     onDebugSimulateDedup: () -> Unit,
+    onDebugDelayedCapture: () -> Unit,
     onDebugLoadSamples: () -> Unit,
     onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
@@ -103,8 +122,16 @@ fun SettingsScreen(
     var showFxRatesSheet by remember { mutableStateOf(false) }
     var editingRate by remember { mutableStateOf<CurrencyRate?>(null) }
     var showAiSheet by remember { mutableStateOf(false) }
+    var showAlertSheet by remember { mutableStateOf(false) }
+    var showPermissionsSheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(openPermissionsSheetNonce) {
+        if (openPermissionsSheetNonce > 0) {
+            showPermissionsSheet = true
+        }
+    }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
@@ -254,20 +281,51 @@ fun SettingsScreen(
 
             // Group 2: 智能与记账
             SettingsMenuGroup(title = "智能与记账") {
+                val activeCount = CaptureChannelStatusCalculator.countEffectiveEnabled(
+                    channels = captureState.channels,
+                    enabledChannels = captureState.enabledChannels,
+                )
+                val activeAutoCount = CaptureChannelStatusCalculator.countEffectiveEnabled(
+                    channels = captureState.channels.filter {
+                        it.type != CaptureChannelType.EMAIL_BILL &&
+                            it.type != CaptureChannelType.CSV_IMPORT
+                    },
+                    enabledChannels = captureState.enabledChannels,
+                )
+                val permissionsSummary = if (activeAutoCount > 0) {
+                    "已开启 $activeCount/${captureState.channels.size}"
+                } else {
+                    "去开启"
+                }
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Radar,
+                    tint = Color(0xFF06B6D4),
+                    title = "自动记账权限",
+                    value = permissionsSummary,
+                    onClick = { showPermissionsSheet = true },
+                )
+                MenuDivider()
+                val alertSummary = when {
+                    state.isFloatingOverlaySupported &&
+                        state.floatingConfirmEnabled &&
+                        state.isFloatingOverlayGranted -> "悬浮卡片"
+                    state.captureBannerAlertEnabled && state.isNotificationAlertPermitted -> "顶部横幅"
+                    else -> "未开启"
+                }
+                SettingsMenuRow(
+                    icon = Icons.Rounded.NotificationsActive,
+                    tint = Color(0xFFF97316),
+                    title = "后台即时弹窗",
+                    value = alertSummary,
+                    onClick = { showAlertSheet = true },
+                )
+                MenuDivider()
                 SettingsMenuRow(
                     icon = Icons.Rounded.AutoAwesome,
                     tint = Color(0xFFE87A3E),
                     title = "AI 助手",
                     value = if (state.aiEnabled) "已开启" else "未开启",
                     onClick = { showAiSheet = true },
-                )
-                MenuDivider()
-                SettingsMenuRow(
-                    icon = Icons.Rounded.Radar,
-                    tint = Color(0xFF06B6D4),
-                    title = "自动记账通道",
-                    value = "管理",
-                    onClick = onJumpToCapture,
                 )
             }
 
@@ -401,6 +459,32 @@ fun SettingsScreen(
         )
     }
 
+    if (showPermissionsSheet) {
+        CapturePermissionsBottomSheet(
+            captureState = captureState,
+            onRefreshPermissions = onRefreshCapturePermissions,
+            onToggleChannel = onToggleCaptureChannel,
+            onRequestChannelSettings = onRequestChannelSettings,
+            onOpenAppDetailsSettings = onOpenAppDetailsSettings,
+            onSmsPermissionResult = onSmsPermissionResult,
+            onDismissSmsDeniedDialog = onDismissSmsDeniedDialog,
+            onClose = { showPermissionsSheet = false },
+        )
+    }
+
+    if (showAlertSheet) {
+        CaptureAlertSettingsBottomSheet(
+            state = state,
+            onRefreshPermissions = onRefreshAlertPermissions,
+            onToggleBannerAlert = onToggleBannerAlert,
+            onToggleFloatingConfirm = onToggleFloatingConfirm,
+            onNotificationPermissionResult = onNotificationPermissionResult,
+            onOpenNotificationSettings = onOpenNotificationSettings,
+            onOpenOverlaySettings = onOpenOverlaySettings,
+            onClose = { showAlertSheet = false },
+        )
+    }
+
     if (showAboutDialog) {
         AboutPrivacyDialog(onDismiss = { showAboutDialog = false })
     }
@@ -409,6 +493,7 @@ fun SettingsScreen(
         DebugToolsDialog(
             onSimulateCapture = onDebugSimulateCapture,
             onSimulateDedup = onDebugSimulateDedup,
+            onDelayedBackgroundCapture = onDebugDelayedCapture,
             onLoadSamples = onDebugLoadSamples,
             onDismiss = { showDebugDialog = false },
         )

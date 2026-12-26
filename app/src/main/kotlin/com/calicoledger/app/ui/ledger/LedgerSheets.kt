@@ -112,7 +112,7 @@ fun AutoCaptureConfirmSheet(
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "咻！小三花帮你叼回一笔消费啦",
+                text = if (txn.isExpense) "咻！小三花帮你叼回一笔消费啦" else "咻！小三花帮你记下一笔入账啦",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
                 color = colors.textPrimary,

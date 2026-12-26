@@ -1,10 +1,15 @@
 package com.calicoledger.app.ui.settings
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.calicoledger.app.alert.CaptureAlertNotificationManager
+import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.app.data.CsvImportHelper
 import com.calicoledger.app.data.SecretStore
 import com.calicoledger.app.data.ThemeMode
@@ -49,6 +54,11 @@ data class SettingsUiState(
     val connectionTestSuccess: Boolean? = null,
     val statusMessage: String? = null,
     val transactionCount: Int = 0,
+    val captureBannerAlertEnabled: Boolean = true,
+    val floatingConfirmEnabled: Boolean = true,
+    val isNotificationAlertPermitted: Boolean = false,
+    val isFloatingOverlaySupported: Boolean = false,
+    val isFloatingOverlayGranted: Boolean = false,
 )
 
 @HiltViewModel
@@ -61,10 +71,17 @@ class SettingsViewModel @Inject constructor(
     private val openAiClientFactory: OpenAiClientFactory,
     private val dualCurrencyCsvCodec: DualCurrencyCsvCodec,
     private val csvImportHelper: CsvImportHelper,
+    private val alertNotificationManager: CaptureAlertNotificationManager,
+    private val floatingConfirmPresenter: FloatingConfirmPresenter,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        SettingsUiState(isStoreCompliant = capabilitiesProvider.isStoreCompliant),
+        SettingsUiState(
+            isStoreCompliant = capabilitiesProvider.isStoreCompliant,
+            isNotificationAlertPermitted = alertNotificationManager.areNotificationsPermitted(),
+            isFloatingOverlaySupported = floatingConfirmPresenter.isFeatureSupported,
+            isFloatingOverlayGranted = floatingConfirmPresenter.canDrawOverlay(),
+        ),
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
@@ -84,6 +101,8 @@ class SettingsViewModel @Inject constructor(
                         aiEnabled = prefs.aiConfig.enabled,
                         aiBaseUrlInput = prefs.aiConfig.baseUrl,
                         aiModelInput = prefs.aiConfig.model,
+                        captureBannerAlertEnabled = prefs.captureBannerAlertEnabled,
+                        floatingConfirmEnabled = prefs.floatingConfirmEnabled,
                     )
                 }
             }
@@ -298,6 +317,48 @@ class SettingsViewModel @Inject constructor(
             preferencesRepository.setOnboardingCompleted(false)
         }
     }
+
+    fun refreshAlertPermissions() {
+        _uiState.update {
+            it.copy(
+                isNotificationAlertPermitted = alertNotificationManager.areNotificationsPermitted(),
+                isFloatingOverlayGranted = floatingConfirmPresenter.canDrawOverlay(),
+            )
+        }
+    }
+
+    fun setCaptureBannerAlertEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setCaptureBannerAlertEnabled(enabled)
+        }
+    }
+
+    fun setFloatingConfirmEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setFloatingConfirmEnabled(enabled)
+        }
+    }
+
+    fun onNotificationPermissionResult(granted: Boolean) {
+        refreshAlertPermissions()
+        if (granted) {
+            setCaptureBannerAlertEnabled(true)
+        }
+    }
+
+    fun createNotificationSettingsIntent(): Intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+
+    fun createOverlaySettingsIntent(): Intent =
+        Intent(
+            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            Uri.parse("package:${context.packageName}"),
+        )
+
+    fun createAppDetailsSettingsIntent(): Intent =
+        capabilitiesProvider.createAppDetailsSettingsIntent()
 
     private fun saveAiConfigInternal(enabled: Boolean) {
         viewModelScope.launch {

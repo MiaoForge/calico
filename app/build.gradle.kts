@@ -142,6 +142,7 @@ abstract class VerifyStoreCompliantManifestTask : DefaultTask() {
             "AccessibilityService",
             "RECEIVE_SMS",
             "READ_SMS",
+            "SYSTEM_ALERT_WINDOW",
             "com.calicoledger.capture.privileged",
         )
         val violations = forbiddenTokens.filter { content.contains(it) }

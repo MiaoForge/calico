@@ -41,6 +41,8 @@ data class UserPreferences(
     ),
     val enabledChannels: Set<CaptureChannelType> = DEFAULT_ENABLED_CHANNELS,
     val hasCompletedOnboarding: Boolean = false,
+    val captureBannerAlertEnabled: Boolean = true,
+    val floatingConfirmEnabled: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_MONTHLY_BUDGET_MINOR: Long = 800_000L
@@ -77,6 +79,8 @@ class UserPreferencesRepository @Inject constructor(
         }
 
         val hasCompletedOnboarding = prefs[KEY_HAS_COMPLETED_ONBOARDING] ?: false
+        val captureBannerAlertEnabled = prefs[KEY_CAPTURE_BANNER_ALERT_ENABLED] ?: true
+        val floatingConfirmEnabled = prefs[KEY_FLOATING_CONFIRM_ENABLED] ?: true
 
         UserPreferences(
             primaryCurrency = primary,
@@ -90,6 +94,8 @@ class UserPreferencesRepository @Inject constructor(
             ),
             enabledChannels = enabledChannels,
             hasCompletedOnboarding = hasCompletedOnboarding,
+            captureBannerAlertEnabled = captureBannerAlertEnabled,
+            floatingConfirmEnabled = floatingConfirmEnabled,
         )
     }
 
@@ -132,6 +138,14 @@ class UserPreferencesRepository @Inject constructor(
         context.userPrefsDataStore.edit { it[KEY_HAS_COMPLETED_ONBOARDING] = completed }
     }
 
+    suspend fun setCaptureBannerAlertEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { it[KEY_CAPTURE_BANNER_ALERT_ENABLED] = enabled }
+    }
+
+    suspend fun setFloatingConfirmEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { it[KEY_FLOATING_CONFIRM_ENABLED] = enabled }
+    }
+
     companion object {
         private val KEY_PRIMARY_CURRENCY = stringPreferencesKey("primary_currency")
         private val KEY_SECONDARY_CURRENCY = stringPreferencesKey("secondary_currency")
@@ -142,5 +156,7 @@ class UserPreferencesRepository @Inject constructor(
         private val KEY_AI_ENABLED = booleanPreferencesKey("ai_enabled")
         private val KEY_ENABLED_CHANNELS = stringSetPreferencesKey("enabled_channels")
         private val KEY_HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
+        private val KEY_CAPTURE_BANNER_ALERT_ENABLED = booleanPreferencesKey("capture_banner_alert_enabled")
+        private val KEY_FLOATING_CONFIRM_ENABLED = booleanPreferencesKey("floating_confirm_enabled")
     }
 }

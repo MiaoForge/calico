@@ -1,0 +1,30 @@
+package com.calicoledger.app.data
+
+import android.app.Activity
+import android.app.Application
+import android.os.Bundle
+import java.util.concurrent.atomic.AtomicInteger
+import javax.inject.Inject
+import javax.inject.Singleton
+
+@Singleton
+class AppForegroundTracker @Inject constructor() : Application.ActivityLifecycleCallbacks {
+    private val startedActivities = AtomicInteger(0)
+
+    val isForeground: Boolean
+        get() = startedActivities.get() > 0
+
+    override fun onActivityStarted(activity: Activity) {
+        startedActivities.incrementAndGet()
+    }
+
+    override fun onActivityStopped(activity: Activity) {
+        startedActivities.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+    }
+
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPaused(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+    override fun onActivityDestroyed(activity: Activity) = Unit
+}

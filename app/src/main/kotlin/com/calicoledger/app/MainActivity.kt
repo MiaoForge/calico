@@ -1,5 +1,6 @@
 package com.calicoledger.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -13,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.calicoledger.app.alert.CaptureAlertNotificationManager
+import com.calicoledger.app.data.CaptureIngestionManager
 import com.calicoledger.app.data.ThemeMode
 import com.calicoledger.app.data.UserPreferencesRepository
 import com.calicoledger.app.ui.CalicoAppShell
@@ -29,9 +32,13 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var preferencesRepository: UserPreferencesRepository
 
+    @Inject
+    lateinit var captureIngestionManager: CaptureIngestionManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        handlePendingIntent(intent)
         setContent {
             val prefs by preferencesRepository.preferences.collectAsState(initial = null)
             val currentPrefs = prefs
@@ -79,5 +86,17 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handlePendingIntent(intent)
+    }
+
+    private fun handlePendingIntent(intent: Intent?) {
+        val txnId = intent?.getStringExtra(CaptureAlertNotificationManager.EXTRA_PENDING_TXN_ID)
+            ?.takeIf { it.isNotEmpty() } ?: return
+        captureIngestionManager.openPendingTransactionById(txnId)
     }
 }

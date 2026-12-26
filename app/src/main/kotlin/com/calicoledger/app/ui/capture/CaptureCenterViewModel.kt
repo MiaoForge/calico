@@ -14,11 +14,13 @@ import com.calicoledger.capture.base.EmailBillParser
 import com.calicoledger.core.database.entity.CaptureLogEntity
 import com.calicoledger.core.database.repository.LedgerRepository
 import com.calicoledger.core.model.RedactionRule
+import com.calicoledger.core.model.Transaction
 import com.calicoledger.core.pipeline.PiiSanitizer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -27,6 +29,7 @@ data class CaptureCenterUiState(
     val isStoreCompliant: Boolean = true,
     val channels: List<CaptureChannelDescriptor> = emptyList(),
     val enabledChannels: Set<CaptureChannelType> = emptySet(),
+    val pendingTransactions: List<Transaction> = emptyList(),
     val recentLogs: List<CaptureLogEntity> = emptyList(),
     val sandboxInput: String = "",
     val sandboxOutput: String = "",
@@ -72,6 +75,27 @@ class CaptureCenterViewModel @Inject constructor(
             ledgerRepository.observeRecentCaptureLogs(limit = 30).collect { logs ->
                 _uiState.update { it.copy(recentLogs = logs) }
             }
+        }
+        viewModelScope.launch {
+            ledgerRepository.observeAllTransactions()
+                .map { txns -> txns.filter { !it.isConfirmed } }
+                .collect { pending ->
+                    _uiState.update { it.copy(pendingTransactions = pending) }
+                }
+        }
+    }
+
+    fun confirmPendingTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            ingestionManager.confirmFromBackground(transaction.id, category = null)
+            _uiState.update { it.copy(statusMessage = "已确认入账") }
+        }
+    }
+
+    fun dismissPendingTransaction(transaction: Transaction) {
+        viewModelScope.launch {
+            ingestionManager.dismissFromBackground(transaction.id)
+            _uiState.update { it.copy(statusMessage = "已放过该笔待确认账单") }
         }
     }
 
