@@ -11,6 +11,10 @@ import androidx.work.WorkManager
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
 import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.app.data.CsvImportHelper
+import com.calicoledger.app.update.AppUpdateManager
+import com.calicoledger.app.update.UpdateCandidate
+import com.calicoledger.app.update.UpdateCheckResult
+import com.calicoledger.app.update.UpdateDownloadState
 import com.calicoledger.app.data.SecretStore
 import com.calicoledger.app.data.ThemeMode
 import com.calicoledger.app.data.UserPreferences
@@ -59,6 +63,13 @@ data class SettingsUiState(
     val isNotificationAlertPermitted: Boolean = false,
     val isFloatingOverlaySupported: Boolean = false,
     val isFloatingOverlayGranted: Boolean = false,
+    val isSelfUpdateSupported: Boolean = false,
+    val includeRcUpdates: Boolean = false,
+    val isCheckingUpdate: Boolean = false,
+    val updateCheckMessage: String? = null,
+    val updateCandidate: UpdateCandidate? = null,
+    val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
+    val canInstallUnknownApps: Boolean = false,
 )
 
 @HiltViewModel
@@ -73,6 +84,7 @@ class SettingsViewModel @Inject constructor(
     private val csvImportHelper: CsvImportHelper,
     private val alertNotificationManager: CaptureAlertNotificationManager,
     private val floatingConfirmPresenter: FloatingConfirmPresenter,
+    private val appUpdateManager: AppUpdateManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -81,6 +93,8 @@ class SettingsViewModel @Inject constructor(
             isNotificationAlertPermitted = alertNotificationManager.areNotificationsPermitted(),
             isFloatingOverlaySupported = floatingConfirmPresenter.isFeatureSupported,
             isFloatingOverlayGranted = floatingConfirmPresenter.canDrawOverlay(),
+            isSelfUpdateSupported = appUpdateManager.isSelfUpdateSupported,
+            canInstallUnknownApps = appUpdateManager.canRequestPackageInstalls(),
         ),
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -103,6 +117,7 @@ class SettingsViewModel @Inject constructor(
                         aiModelInput = prefs.aiConfig.model,
                         captureBannerAlertEnabled = prefs.captureBannerAlertEnabled,
                         floatingConfirmEnabled = prefs.floatingConfirmEnabled,
+                        includeRcUpdates = prefs.includeRcUpdates,
                     )
                 }
             }
@@ -359,6 +374,87 @@ class SettingsViewModel @Inject constructor(
 
     fun createAppDetailsSettingsIntent(): Intent =
         capabilitiesProvider.createAppDetailsSettingsIntent()
+
+    fun refreshUpdateInstallPermission() {
+        _uiState.update { it.copy(canInstallUnknownApps = appUpdateManager.canRequestPackageInstalls()) }
+    }
+
+    fun setIncludeRcUpdates(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setIncludeRcUpdates(enabled)
+        }
+    }
+
+    fun checkForUpdate() {
+        if (!appUpdateManager.isSelfUpdateSupported) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    updateCheckMessage = null,
+                    updateDownloadState = UpdateDownloadState.Idle,
+                )
+            }
+            when (val result = appUpdateManager.checkForUpdate(_uiState.value.includeRcUpdates)) {
+                is UpdateCheckResult.UpToDate -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            updateCandidate = null,
+                            updateCheckMessage = "已是最新版本（v${result.currentVersion}）",
+                        )
+                    }
+                }
+
+                is UpdateCheckResult.Available -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            updateCandidate = result.candidate,
+                            updateCheckMessage = null,
+                        )
+                    }
+                }
+
+                is UpdateCheckResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            updateCheckMessage = result.messageZh,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadUpdate() {
+        val candidate = _uiState.value.updateCandidate ?: return
+        viewModelScope.launch {
+            appUpdateManager.downloadAndVerifyApk(candidate).collect { dlState ->
+                _uiState.update { it.copy(updateDownloadState = dlState) }
+            }
+        }
+    }
+
+    fun installDownloadedApk(): Boolean {
+        val ready = _uiState.value.updateDownloadState as? UpdateDownloadState.ReadyToInstall ?: return false
+        refreshUpdateInstallPermission()
+        if (!appUpdateManager.canRequestPackageInstalls()) {
+            _uiState.update {
+                it.copy(updateCheckMessage = "请先允许「安装未知应用」权限后再点击安装")
+            }
+            return false
+        }
+        val intent = appUpdateManager.createInstallApkIntent(ready.apkFile) ?: return false
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun createUnknownSourcesSettingsIntent(): Intent? =
+        appUpdateManager.createUnknownSourcesSettingsIntent()
 
     private fun saveAiConfigInternal(enabled: Boolean) {
         viewModelScope.launch {

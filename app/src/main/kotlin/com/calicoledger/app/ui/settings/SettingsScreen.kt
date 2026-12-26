@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -102,6 +103,12 @@ fun SettingsScreen(
     onDismissSmsDeniedDialog: () -> Unit,
     onScreenshotPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onDismissScreenshotDeniedDialog: () -> Unit,
+    onRefreshUpdateInstallPermission: () -> Unit,
+    onToggleIncludeRcUpdates: (Boolean) -> Unit,
+    onCheckForUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onOpenUnknownSourcesSettings: () -> Unit,
     onBuildExportCsv: suspend () -> Pair<String, Int>,
     onExportDone: (Int) -> Unit,
     onImportCsvText: (String) -> Unit,
@@ -126,6 +133,7 @@ fun SettingsScreen(
     var showAiSheet by remember { mutableStateOf(false) }
     var showAlertSheet by remember { mutableStateOf(false) }
     var showPermissionsSheet by remember { mutableStateOf(false) }
+    var showUpdateSheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
 
@@ -361,6 +369,15 @@ fun SettingsScreen(
                 )
                 MenuDivider()
                 SettingsMenuRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    tint = Color(0xFFE87A3E),
+                    title = "检查更新",
+                    value = if (state.updateCandidate != null) "发现新版本" else "v${BuildConfig.VERSION_NAME}",
+                    valueColor = if (state.updateCandidate != null) colors.primary else null,
+                    onClick = { showUpdateSheet = true },
+                )
+                MenuDivider()
+                SettingsMenuRow(
                     icon = Icons.Rounded.Info,
                     tint = Color(0xFF8C7A6C),
                     title = "关于三花账本",
@@ -489,6 +506,19 @@ fun SettingsScreen(
         )
     }
 
+    if (showUpdateSheet) {
+        AppUpdateBottomSheet(
+            state = state,
+            onRefreshInstallPermission = onRefreshUpdateInstallPermission,
+            onToggleIncludeRcUpdates = onToggleIncludeRcUpdates,
+            onCheckForUpdate = onCheckForUpdate,
+            onDownloadUpdate = onDownloadUpdate,
+            onInstallUpdate = onInstallUpdate,
+            onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+            onClose = { showUpdateSheet = false },
+        )
+    }
+
     if (showAboutDialog) {
         AboutPrivacyDialog(onDismiss = { showAboutDialog = false })
     }
@@ -536,6 +566,7 @@ private fun SettingsMenuRow(
     tint: Color,
     title: String,
     value: String,
+    valueColor: Color? = null,
     showChevron: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -572,8 +603,11 @@ private fun SettingsMenuRow(
         if (value.isNotEmpty()) {
             Text(
                 text = value,
-                style = TabularAmountStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal),
-                color = colors.textSecondary,
+                style = TabularAmountStyle.copy(
+                    fontSize = 12.sp,
+                    fontWeight = if (valueColor != null) FontWeight.Bold else FontWeight.Normal,
+                ),
+                color = valueColor ?: colors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

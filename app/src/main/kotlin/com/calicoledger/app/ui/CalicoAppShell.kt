@@ -206,6 +206,30 @@ fun CalicoAppShell(
                         onDismissSmsDeniedDialog = captureCenterViewModel::dismissSmsDeniedDialog,
                         onScreenshotPermissionResult = captureCenterViewModel::onScreenshotPermissionResult,
                         onDismissScreenshotDeniedDialog = captureCenterViewModel::dismissScreenshotDeniedDialog,
+                        onRefreshUpdateInstallPermission = settingsViewModel::refreshUpdateInstallPermission,
+                        onToggleIncludeRcUpdates = settingsViewModel::setIncludeRcUpdates,
+                        onCheckForUpdate = settingsViewModel::checkForUpdate,
+                        onDownloadUpdate = settingsViewModel::downloadUpdate,
+                        onInstallUpdate = {
+                            if (!settingsViewModel.installDownloadedApk()) {
+                                settingsViewModel.createUnknownSourcesSettingsIntent()?.let { intent ->
+                                    launchSettingsIntentWithFallback(
+                                        context = context,
+                                        primaryIntent = intent,
+                                        fallbackIntent = settingsViewModel.createAppDetailsSettingsIntent(),
+                                    )
+                                }
+                            }
+                        },
+                        onOpenUnknownSourcesSettings = {
+                            settingsViewModel.createUnknownSourcesSettingsIntent()?.let { intent ->
+                                launchSettingsIntentWithFallback(
+                                    context = context,
+                                    primaryIntent = intent,
+                                    fallbackIntent = settingsViewModel.createAppDetailsSettingsIntent(),
+                                )
+                            }
+                        },
                         onBuildExportCsv = settingsViewModel::buildExportCsv,
                         onExportDone = settingsViewModel::notifyExportDone,
                         onImportCsvText = settingsViewModel::importCsvText,

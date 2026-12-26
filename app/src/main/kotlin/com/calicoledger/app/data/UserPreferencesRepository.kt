@@ -43,6 +43,7 @@ data class UserPreferences(
     val hasCompletedOnboarding: Boolean = false,
     val captureBannerAlertEnabled: Boolean = true,
     val floatingConfirmEnabled: Boolean = true,
+    val includeRcUpdates: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MONTHLY_BUDGET_MINOR: Long = 800_000L
@@ -81,6 +82,7 @@ class UserPreferencesRepository @Inject constructor(
         val hasCompletedOnboarding = prefs[KEY_HAS_COMPLETED_ONBOARDING] ?: false
         val captureBannerAlertEnabled = prefs[KEY_CAPTURE_BANNER_ALERT_ENABLED] ?: true
         val floatingConfirmEnabled = prefs[KEY_FLOATING_CONFIRM_ENABLED] ?: true
+        val includeRcUpdates = prefs[KEY_INCLUDE_RC_UPDATES] ?: false
 
         UserPreferences(
             primaryCurrency = primary,
@@ -96,6 +98,7 @@ class UserPreferencesRepository @Inject constructor(
             hasCompletedOnboarding = hasCompletedOnboarding,
             captureBannerAlertEnabled = captureBannerAlertEnabled,
             floatingConfirmEnabled = floatingConfirmEnabled,
+            includeRcUpdates = includeRcUpdates,
         )
     }
 
@@ -146,6 +149,10 @@ class UserPreferencesRepository @Inject constructor(
         context.userPrefsDataStore.edit { it[KEY_FLOATING_CONFIRM_ENABLED] = enabled }
     }
 
+    suspend fun setIncludeRcUpdates(enabled: Boolean) {
+        context.userPrefsDataStore.edit { it[KEY_INCLUDE_RC_UPDATES] = enabled }
+    }
+
     companion object {
         private val KEY_PRIMARY_CURRENCY = stringPreferencesKey("primary_currency")
         private val KEY_SECONDARY_CURRENCY = stringPreferencesKey("secondary_currency")
@@ -158,5 +165,6 @@ class UserPreferencesRepository @Inject constructor(
         private val KEY_HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
         private val KEY_CAPTURE_BANNER_ALERT_ENABLED = booleanPreferencesKey("capture_banner_alert_enabled")
         private val KEY_FLOATING_CONFIRM_ENABLED = booleanPreferencesKey("floating_confirm_enabled")
+        private val KEY_INCLUDE_RC_UPDATES = booleanPreferencesKey("include_rc_updates")
     }
 }

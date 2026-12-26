@@ -8,6 +8,22 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+val releaseTagProp = providers.gradleProperty("calicoReleaseTag").orNull?.trim().orEmpty()
+val (resolvedVersionName, resolvedVersionCode) = if (releaseTagProp.isNotEmpty()) {
+    val match = Regex("^v(\\d+)\\.(\\d+)\\.(\\d+)(?:-rc(\\d+))?$").matchEntire(releaseTagProp)
+        ?: throw GradleException(
+            "Invalid -PcalicoReleaseTag='$releaseTagProp'. Expected vX.Y.Z or vX.Y.Z-rcN.",
+        )
+    val major = match.groupValues[1].toInt()
+    val minor = match.groupValues[2].toInt()
+    val patch = match.groupValues[3].toInt()
+    val rc = match.groupValues[4].takeIf { it.isNotEmpty() }?.toInt()
+    val versionCode = major * 1_000_000 + minor * 10_000 + patch * 100 + (rc ?: 99)
+    releaseTagProp.removePrefix("v") to versionCode
+} else {
+    "0.1.0-rc1" to 10_001
+}
+
 android {
     namespace = "com.calicoledger.app"
     compileSdk = libs.versions.compileSdk.get().toInt()
@@ -16,9 +32,30 @@ android {
         applicationId = "com.calicoledger.app"
         minSdk = libs.versions.minSdk.get().toInt()
         targetSdk = libs.versions.targetSdk.get().toInt()
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.trim().orEmpty()
+    val keystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.trim().orEmpty()
+    val keyAliasEnv = System.getenv("ANDROID_KEY_ALIAS")?.trim().orEmpty()
+    val keyPasswordEnv = System.getenv("ANDROID_KEY_PASSWORD")?.trim().orEmpty()
+    val hasReleaseSigning = keystorePath.isNotEmpty() &&
+        keystorePassword.isNotEmpty() &&
+        keyAliasEnv.isNotEmpty() &&
+        keyPasswordEnv.isNotEmpty() &&
+        file(keystorePath).isFile
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = keystorePassword
+                keyAlias = keyAliasEnv
+                keyPassword = keyPasswordEnv
+            }
+        }
     }
 
     flavorDimensions += "distribution"
@@ -37,6 +74,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -75,8 +115,9 @@ dependencies {
     implementation(projects.core.ai)
     implementation(projects.capture.base)
 
-    // Privileged capture channels are strictly isolated to personalFull at compile time.
+    // Privileged capture channels and self-update HTTP client are strictly isolated to personalFull.
     add("personalFullImplementation", projects.capture.privileged)
+    add("personalFullImplementation", libs.okhttp.core)
 
     // Compose
     val composeBom = platform(libs.androidx.compose.bom)
@@ -146,6 +187,7 @@ abstract class VerifyStoreCompliantManifestTask : DefaultTask() {
             "SYSTEM_ALERT_WINDOW",
             "READ_MEDIA_IMAGES",
             "READ_EXTERNAL_STORAGE",
+            "REQUEST_INSTALL_PACKAGES",
             "com.calicoledger.capture.privileged",
         )
         val violations = forbiddenTokens.filter { content.contains(it) }
@@ -161,11 +203,21 @@ androidComponents {
     onVariants(selector().withFlavor("distribution" to "storeCompliant").withBuildType("debug")) { variant ->
         val verifyTask = tasks.register<VerifyStoreCompliantManifestTask>("verifyStoreCompliantManifest") {
             group = "verification"
-            description = "Verifies storeCompliant merged manifest excludes privileged permissions and services."
+            description = "Verifies storeCompliant debug merged manifest excludes privileged permissions and services."
             mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
         }
         tasks.named("check") {
             dependsOn(verifyTask)
+        }
+    }
+    onVariants(selector().withFlavor("distribution" to "storeCompliant").withBuildType("release")) { variant ->
+        val verifyReleaseTask = tasks.register<VerifyStoreCompliantManifestTask>("verifyStoreCompliantReleaseManifest") {
+            group = "verification"
+            description = "Verifies storeCompliant release merged manifest excludes privileged permissions and services."
+            mergedManifest.set(variant.artifacts.get(SingleArtifact.MERGED_MANIFEST))
+        }
+        tasks.named("check") {
+            dependsOn(verifyReleaseTask)
         }
     }
 }

@@ -41,6 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -79,6 +80,7 @@ import com.calicoledger.app.ui.components.RestrictedSettingsGuideDialog
 import com.calicoledger.app.ui.components.findActivity
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
+import com.calicoledger.app.update.UpdateDownloadState
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.model.CurrencyRate
@@ -490,6 +492,271 @@ internal fun AboutPrivacyDialog(onDismiss: () -> Unit) {
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AppUpdateBottomSheet(
+    state: SettingsUiState,
+    onRefreshInstallPermission: () -> Unit,
+    onToggleIncludeRcUpdates: (Boolean) -> Unit,
+    onCheckForUpdate: () -> Unit,
+    onDownloadUpdate: () -> Unit,
+    onInstallUpdate: () -> Unit,
+    onOpenUnknownSourcesSettings: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = CalicoTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        onRefreshInstallPermission()
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                onRefreshInstallPermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("检查更新", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = colors.textMuted)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.canvas)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("当前版本", fontSize = 13.sp, color = colors.textSecondary)
+                Text(
+                    text = "v${BuildConfig.VERSION_NAME}",
+                    style = TabularAmountStyle.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold),
+                    color = colors.textPrimary,
+                )
+            }
+
+            if (!state.isSelfUpdateSupported) {
+                Text(
+                    text = "当前为商店合规版，请通过应用商店获取更新。",
+                    fontSize = 12.5.sp,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.canvas)
+                        .padding(14.dp),
+                )
+                return@Column
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.canvas)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("接收预览版 (RC) 更新", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                    Text("抢先体验新功能，稳定性略低于正式版", fontSize = 10.5.sp, color = colors.textMuted)
+                }
+                Spacer(Modifier.width(8.dp))
+                CalicoSwitch(
+                    checked = state.includeRcUpdates,
+                    onCheckedChange = onToggleIncludeRcUpdates,
+                )
+            }
+
+            val candidate = state.updateCandidate
+            if (candidate != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.canvas)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = candidate.tagName,
+                            style = TabularAmountStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                            color = colors.primary,
+                        )
+                        if (candidate.isPrerelease) {
+                            Text(
+                                text = "预览版",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.primary.copy(alpha = 0.14f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+
+                    if (candidate.releaseNotes.isNotBlank()) {
+                        Text(
+                            text = candidate.releaseNotes,
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp,
+                            color = colors.textSecondary,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(110.dp)
+                                .verticalScroll(rememberScrollState()),
+                        )
+                    }
+
+                    when (val dlState = state.updateDownloadState) {
+                        is UpdateDownloadState.Downloading -> {
+                            val totalMb = (dlState.totalBytes / (1024f * 1024f)).coerceAtLeast(0.1f)
+                            val doneMb = dlState.downloadedBytes / (1024f * 1024f)
+                            LinearProgressIndicator(
+                                progress = { dlState.progressPercent / 100f },
+                                color = colors.primary,
+                                trackColor = colors.surfaceMuted,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text(
+                                text = "下载中 ${dlState.progressPercent}%（%.1f / %.1f MB）".format(doneMb, totalMb),
+                                style = TabularAmountStyle.copy(fontSize = 11.sp),
+                                color = colors.textMuted,
+                            )
+                        }
+
+                        UpdateDownloadState.Verifying -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp), color = colors.primary)
+                                Text("正在校验安装包完整性…", fontSize = 11.5.sp, color = colors.textSecondary)
+                            }
+                        }
+
+                        is UpdateDownloadState.Failed -> {
+                            Text(dlState.messageZh, fontSize = 11.5.sp, color = colors.alert)
+                        }
+
+                        is UpdateDownloadState.ReadyToInstall -> {
+                            if (!state.canInstallUnknownApps) {
+                                Text(
+                                    text = "安装前需要允许「安装未知应用」权限",
+                                    fontSize = 11.sp,
+                                    color = colors.primary,
+                                    modifier = Modifier.clickable(onClick = onOpenUnknownSourcesSettings),
+                                )
+                            }
+                        }
+
+                        UpdateDownloadState.Idle -> Unit
+                    }
+
+                    when (state.updateDownloadState) {
+                        is UpdateDownloadState.Downloading,
+                        UpdateDownloadState.Verifying,
+                        -> Unit
+
+                        is UpdateDownloadState.ReadyToInstall -> {
+                            Button(
+                                onClick = {
+                                    if (state.canInstallUnknownApps) {
+                                        onInstallUpdate()
+                                    } else {
+                                        onOpenUnknownSourcesSettings()
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                            ) {
+                                Text(
+                                    text = if (state.canInstallUnknownApps) "立即安装" else "去允许安装权限",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+
+                        UpdateDownloadState.Idle,
+                        is UpdateDownloadState.Failed,
+                        -> {
+                            Button(
+                                onClick = onDownloadUpdate,
+                                colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
+                                shape = CircleShape,
+                                modifier = Modifier.fillMaxWidth().height(44.dp),
+                            ) {
+                                Text("下载并更新", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            state.updateCheckMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    fontSize = 11.5.sp,
+                    color = colors.textSecondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.canvas)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                )
+            }
+
+            OutlinedButton(
+                onClick = onCheckForUpdate,
+                enabled = !state.isCheckingUpdate,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth().height(44.dp),
+            ) {
+                if (state.isCheckingUpdate) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(6.dp))
+                }
+                Text("检查更新", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
 }
 
 @Composable
