@@ -84,6 +84,36 @@ class WeChatPaymentNodeExtractorTest {
     }
 
     @Test
+    fun capturesWeChatSdkCheckoutPopupAsDraftWithoutDirectCommit() {
+        val checkoutNodes = listOf(
+            "拼多多平台商户",
+            "¥",
+            "19.90",
+            "付款方式",
+            "招商银行信用卡",
+            "确认支付",
+        )
+
+        val diag = extractor.extractWithDiagnostics("com.tencent.mm", checkoutNodes, baseTime)
+        assertEquals("CHECKOUT_DRAFT", diag.reason)
+        assertNull(diag.event)
+        assertTrue(diag.hasCheckoutMarker)
+        assertNotNull(diag.checkoutDraft)
+
+        val draft = diag.checkoutDraft!!
+        assertEquals(CaptureSource.WECHAT_ACCESSIBILITY, draft.source)
+        assertEquals("拼多多平台商户", draft.merchant)
+        assertEquals("¥19.90", draft.normalizedAmount)
+        assertEquals("招商银行信用卡", draft.accountHint)
+
+        val parsed = parser.parse(draft.toCanonicalSummary(), draft.source)
+        assertNotNull(parsed)
+        assertEquals("拼多多平台商户", parsed?.merchant)
+        assertEquals(1990L, parsed?.originalAmountMinor)
+        assertEquals("招商银行信用卡", parsed?.account)
+    }
+
+    @Test
     fun rejectsNonWhitelistedPackagesChatScreensAndIncompleteNodes() {
         val paymentNodes = listOf("支付成功", "¥42.50", "星巴克")
         val nonWhitelist = extractor.extractWithDiagnostics("com.example.random", paymentNodes, baseTime)

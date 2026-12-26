@@ -36,7 +36,7 @@ class CaptureEventBus @Inject constructor() {
     private fun logEmit(event: RawCaptureEvent, ok: Boolean) {
         // Privacy-safe metadata only; never log event.rawText or event.title.
         runCatching {
-            Log.d(LOG_TAG, "bus emit source=${event.source.name} id=${event.id} ok=$ok")
+            Log.i(LOG_TAG, "bus emit source=${event.source.name} id=${event.id} ok=$ok")
         }
     }
 
@@ -49,4 +49,5 @@ class CaptureEventBus @Inject constructor() {
 @InstallIn(SingletonComponent::class)
 interface CaptureEventBusEntryPoint {
     fun captureEventBus(): CaptureEventBus
+    fun pendingCheckoutDraftStore(): PendingCheckoutDraftStore
 }

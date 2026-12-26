@@ -5,6 +5,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.calicoledger.capture.base.CaptureEventBusEntryPoint
+import com.calicoledger.capture.base.CheckoutSourceGroup
 import dagger.hilt.android.EntryPointAccessors
 
 class WeChatPaymentAccessibilityService : AccessibilityService() {
@@ -16,46 +17,73 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
         val pkgName = currentEvent.packageName?.toString() ?: return
         if (pkgName !in WeChatPaymentNodeExtractor.PACKAGE_SOURCE_MAP) return
 
+        val nowMs = System.currentTimeMillis()
         val collectedTexts = mutableListOf<String>()
-        rootInActiveWindow?.let { root ->
+        val activeRoot = rootInActiveWindow
+        activeRoot?.let { root ->
             collectNodeTexts(root, collectedTexts, depth = 0)
         }
-        if (collectedTexts.isEmpty()) {
+        var diagnostic = extractor.extractWithDiagnostics(
+            packageName = pkgName,
+            nodeTexts = collectedTexts,
+            timestampEpochMs = nowMs,
+        )
+
+        // Fallback across event.source and interactive windows for floating SDK checkout sheets
+        // (e.g. WeChat OrderHandlerUI / UIPageFragmentActivity over third-party apps).
+        if (diagnostic.event == null && diagnostic.checkoutDraft == null &&
+            diagnostic.reason != "CHAT_SCREEN_REJECTED" && diagnostic.reason != "DEBOUNCED"
+        ) {
+            val fallbackTexts = mutableListOf<String>()
             currentEvent.source?.let { sourceNode ->
-                collectNodeTexts(sourceNode, collectedTexts, depth = 0)
+                collectNodeTexts(sourceNode, fallbackTexts, depth = 0)
             }
-        }
-        // Fallback across interactive windows for floating payment overlays/dialogs.
-        if (collectedTexts.isEmpty()) {
             windows?.forEach { window ->
                 val root = window.root ?: return@forEach
-                if (root.packageName?.toString() == pkgName) {
-                    collectNodeTexts(root, collectedTexts, depth = 0)
+                if (root != activeRoot && root.packageName?.toString() == pkgName) {
+                    collectNodeTexts(root, fallbackTexts, depth = 0)
+                }
+            }
+            if (fallbackTexts.isNotEmpty()) {
+                val fallbackDiag = extractor.extractWithDiagnostics(
+                    packageName = pkgName,
+                    nodeTexts = fallbackTexts,
+                    timestampEpochMs = nowMs,
+                )
+                if (fallbackDiag.event != null || fallbackDiag.checkoutDraft != null || collectedTexts.isEmpty()) {
+                    diagnostic = fallbackDiag
                 }
             }
         }
 
-        val diagnostic = extractor.extractWithDiagnostics(
-            packageName = pkgName,
-            nodeTexts = collectedTexts,
-            timestampEpochMs = System.currentTimeMillis(),
-        )
-        // Log strictly structured metadata only; never log raw screen or chat text.
-        Log.d(
-            LOG_TAG,
-            "a11y pkg=$pkgName nodes=${diagnostic.rawNodeCount} reason=${diagnostic.reason} " +
-                "pay=${diagnostic.hasPaymentMarker} amt=${diagnostic.hasAmountMarker}",
-        )
-
-        val capturedEvent = diagnostic.event ?: return
-        val eventBus = runCatching {
+        val entryPoint = runCatching {
             EntryPointAccessors.fromApplication(
                 applicationContext,
                 CaptureEventBusEntryPoint::class.java,
-            ).captureEventBus()
-        }.getOrNull() ?: return
+            )
+        }.getOrNull()
 
-        eventBus.tryEmit(capturedEvent)
+        val capturedEvent = diagnostic.event
+        val checkoutDraft = diagnostic.checkoutDraft
+        if (capturedEvent != null) {
+            CheckoutSourceGroup.fromPackage(pkgName)?.let { group ->
+                entryPoint?.pendingCheckoutDraftStore()?.clearGroup(group)
+            }
+            entryPoint?.captureEventBus()?.tryEmit(capturedEvent)
+        } else if (checkoutDraft != null) {
+            entryPoint?.pendingCheckoutDraftStore()?.recordDraft(checkoutDraft)
+        }
+
+        // Privacy-safe structured diagnostics at INFO level for OEM ROMs (e.g. log.tag=I).
+        // Never log raw screen text, merchant names, amounts, or chat content.
+        runCatching {
+            Log.i(
+                LOG_TAG,
+                "a11y pkg=$pkgName nodes=${diagnostic.rawNodeCount} reason=${diagnostic.reason} " +
+                    "pay=${diagnostic.hasPaymentMarker} checkout=${diagnostic.hasCheckoutMarker} " +
+                    "amt=${diagnostic.hasAmountMarker} hasDraft=${checkoutDraft != null}",
+            )
+        }
     }
 
     override fun onInterrupt() {

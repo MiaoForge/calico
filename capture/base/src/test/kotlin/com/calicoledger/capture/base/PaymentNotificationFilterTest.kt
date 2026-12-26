@@ -2,8 +2,10 @@ package com.calicoledger.capture.base
 
 import com.calicoledger.core.model.CaptureSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PaymentNotificationFilterTest {
@@ -91,5 +93,50 @@ class PaymentNotificationFilterTest {
         assertNull(filter.filter("com.eg.android.AlipayGphone", "支付宝", "领取满100减20优惠券", baseTime))
         assertNull(filter.filter("cmb.pb", "招商银行", "您的验证码为824193", baseTime))
         assertNull(filter.filter("cmb.pb", "招商银行", "   ", baseTime))
+    }
+
+    @Test
+    fun detectsAmountlessPaymentReceiptAndBridgesCheckoutDraftToCaptureEvent() {
+        val receiptMatched = filter.isPaymentCompletionReceiptWithoutAmount(
+            packageName = "com.tencent.mm",
+            title = "微信支付",
+            body = "微信支付凭证",
+        )
+        assertTrue(receiptMatched)
+
+        val alipayReceipt = filter.isPaymentCompletionReceiptWithoutAmount(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付助手",
+            body = "付款成功",
+        )
+        assertTrue(alipayReceipt)
+
+        // Notifications that already contain an amount or are non-payment noise must return false.
+        assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.tencent.mm", "微信支付", "已付款¥19.90"))
+        assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.tencent.mm", "微信支付", "您的验证码为123456"))
+        assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.example.random", "支付助手", "付款成功"))
+
+        val draftStore = PendingCheckoutDraftStore(clockMs = { baseTime })
+        draftStore.recordDraft(
+            PendingCheckoutDraft(
+                source = CaptureSource.WECHAT_ACCESSIBILITY,
+                merchant = "拼多多平台商户",
+                normalizedAmount = "¥19.90",
+                accountHint = "招商银行信用卡",
+                timestampEpochMs = baseTime,
+            ),
+        )
+        assertNull(filter.filter("com.tencent.mm", "微信支付", "微信支付凭证", baseTime + 2_000L))
+        val draft = draftStore.consumeMatchingDraft(CheckoutSourceGroup.WECHAT, nowEpochMs = baseTime + 2_000L)
+        assertNotNull(draft)
+        val event = draft!!.toRawCaptureEvent(
+            packageName = "com.tencent.mm",
+            title = "微信支付",
+            timestampEpochMs = baseTime + 2_000L,
+        )
+        assertEquals(CaptureSource.WECHAT_ACCESSIBILITY, event.source)
+        assertTrue(event.rawText.contains("拼多多平台商户"))
+        assertTrue(event.rawText.contains("¥19.90"))
+        assertTrue(event.rawText.contains("招商银行信用卡"))
     }
 }

@@ -106,6 +106,38 @@ class PaymentNotificationFilter(
         )
     }
 
+    /**
+     * Detects brief payment-completion notifications that omit the amount (common when
+     * third-party apps like Pinduoduo/Meituan invoke WeChat/Alipay SDK checkout popups).
+     */
+    fun isPaymentCompletionReceiptWithoutAmount(
+        packageName: String?,
+        title: String?,
+        body: String?,
+    ): Boolean {
+        val pkg = packageName?.trim() ?: return false
+        if (pkg != WECHAT_PACKAGE && pkg != ALIPAY_PACKAGE) return false
+
+        val cleanTitle = title?.trim().orEmpty()
+        val cleanBody = body?.trim().orEmpty()
+        val combined = buildString {
+            if (cleanTitle.isNotEmpty()) append(cleanTitle)
+            if (cleanTitle.isNotEmpty() && cleanBody.isNotEmpty()) append("：")
+            if (cleanBody.isNotEmpty()) append(cleanBody)
+        }.trim()
+        if (combined.isEmpty()) return false
+        if (NON_TRANSACTION_REGEX.containsMatchIn(combined)) return false
+        if (AMOUNT_REGEX.containsMatchIn(combined) || BARE_DECIMAL_AMOUNT_REGEX.containsMatchIn(combined)) {
+            return false
+        }
+
+        return when (pkg) {
+            WECHAT_PACKAGE -> WECHAT_RECEIPT_MARKER_REGEX.containsMatchIn(combined)
+            ALIPAY_PACKAGE -> ALIPAY_RECEIPT_MARKER_REGEX.containsMatchIn(combined)
+            else -> false
+        }
+    }
+
     companion object {
         const val WECHAT_PACKAGE = "com.tencent.mm"
         const val ALIPAY_PACKAGE = "com.eg.android.AlipayGphone"
@@ -149,6 +181,14 @@ class PaymentNotificationFilter(
 
         private val WECHAT_PAYMENT_MARKER_REGEX = Regex(
             pattern = "微信支付|支付成功|已支付|付款|收款|转账|退款|扣费|零钱|赞赏|微信红包",
+        )
+
+        private val WECHAT_RECEIPT_MARKER_REGEX = Regex(
+            pattern = "微信支付凭证|微信支付|支付成功|付款成功|已支付",
+        )
+
+        private val ALIPAY_RECEIPT_MARKER_REGEX = Regex(
+            pattern = "支付助手|账单助手|付款成功|支付成功|交易成功|已支付",
         )
 
         private val AMOUNT_REGEX = Regex(

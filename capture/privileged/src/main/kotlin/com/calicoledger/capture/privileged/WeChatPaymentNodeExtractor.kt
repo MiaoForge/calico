@@ -1,5 +1,6 @@
 package com.calicoledger.capture.privileged
 
+import com.calicoledger.capture.base.PendingCheckoutDraft
 import com.calicoledger.core.model.CaptureSource
 import com.calicoledger.core.model.RawCaptureEvent
 import java.security.MessageDigest
@@ -11,6 +12,8 @@ data class NodeExtractionDiagnostic(
     val rawNodeCount: Int,
     val hasPaymentMarker: Boolean,
     val hasAmountMarker: Boolean,
+    val checkoutDraft: PendingCheckoutDraft? = null,
+    val hasCheckoutMarker: Boolean = false,
 )
 
 class WeChatPaymentNodeExtractor(
@@ -51,20 +54,73 @@ class WeChatPaymentNodeExtractor(
         val hasPaymentMarker = mergedNodes.any { text ->
             PAYMENT_COMPLETION_MARKERS.any { marker -> text.contains(marker) }
         }
-        if (!hasPaymentMarker) {
-            return NodeExtractionDiagnostic(null, "NO_PAYMENT_MARKER", mergedNodes.size, false, false)
+        val hasCheckoutMarker = mergedNodes.any { text ->
+            CHECKOUT_CONFIRMATION_MARKERS.any { marker -> text.contains(marker) }
+        }
+        if (!hasPaymentMarker && !hasCheckoutMarker) {
+            return NodeExtractionDiagnostic(
+                event = null,
+                reason = "NO_PAYMENT_MARKER",
+                rawNodeCount = mergedNodes.size,
+                hasPaymentMarker = false,
+                hasAmountMarker = false,
+                hasCheckoutMarker = false,
+            )
         }
 
         val normalizedAmount = extractNormalizedAmount(mergedNodes)
-            ?: return NodeExtractionDiagnostic(null, "NO_AMOUNT_FOUND", mergedNodes.size, true, false)
+            ?: return NodeExtractionDiagnostic(
+                event = null,
+                reason = "NO_AMOUNT_FOUND",
+                rawNodeCount = mergedNodes.size,
+                hasPaymentMarker = hasPaymentMarker,
+                hasAmountMarker = false,
+                hasCheckoutMarker = hasCheckoutMarker,
+            )
 
         val merchant = extractMerchantHint(mergedNodes)
         val accountHint = extractAccountHint(mergedNodes)
-        val summary = buildSummary(source, merchant, normalizedAmount, accountHint)
+
+        // Phase 2 (SDK checkout popup): emit an in-memory draft only, never commit immediately.
+        if (!hasPaymentMarker && hasCheckoutMarker) {
+            val draft = PendingCheckoutDraft(
+                source = source,
+                merchant = merchant,
+                normalizedAmount = normalizedAmount,
+                accountHint = accountHint,
+                timestampEpochMs = timestampEpochMs,
+            )
+            return NodeExtractionDiagnostic(
+                event = null,
+                reason = "CHECKOUT_DRAFT",
+                rawNodeCount = mergedNodes.size,
+                hasPaymentMarker = false,
+                hasAmountMarker = true,
+                checkoutDraft = draft,
+                hasCheckoutMarker = true,
+            )
+        }
+
+        // Phase 1 (explicit payment-completion page): emit capture event directly.
+        val draftForSummary = PendingCheckoutDraft(
+            source = source,
+            merchant = merchant,
+            normalizedAmount = normalizedAmount,
+            accountHint = accountHint,
+            timestampEpochMs = timestampEpochMs,
+        )
+        val summary = draftForSummary.toCanonicalSummary()
         val signature = sha256Short("${source.name}|$normalizedAmount|${merchant.orEmpty()}")
 
         if (signature == lastSignature && timestampEpochMs - lastEmitTimestampMs in 0L..debounceWindowMs) {
-            return NodeExtractionDiagnostic(null, "DEBOUNCED", mergedNodes.size, true, true)
+            return NodeExtractionDiagnostic(
+                event = null,
+                reason = "DEBOUNCED",
+                rawNodeCount = mergedNodes.size,
+                hasPaymentMarker = true,
+                hasAmountMarker = true,
+                hasCheckoutMarker = hasCheckoutMarker,
+            )
         }
         lastSignature = signature
         lastEmitTimestampMs = timestampEpochMs
@@ -73,18 +129,17 @@ class WeChatPaymentNodeExtractor(
         val idPrefix = if (source == CaptureSource.ALIPAY_ACCESSIBILITY) "ali-a11y" else "wx-a11y"
 
         return NodeExtractionDiagnostic(
-            event = RawCaptureEvent(
-                id = "$idPrefix-${idGenerator()}",
-                source = source,
-                packageName = packageName,
+            event = draftForSummary.toRawCaptureEvent(
+                packageName = packageName!!,
                 title = title,
-                rawText = summary,
                 timestampEpochMs = timestampEpochMs,
+                id = "$idPrefix-${idGenerator()}",
             ),
             reason = "CAPTURED",
             rawNodeCount = mergedNodes.size,
             hasPaymentMarker = true,
             hasAmountMarker = true,
+            hasCheckoutMarker = hasCheckoutMarker,
         )
     }
 
@@ -184,34 +239,13 @@ class WeChatPaymentNodeExtractor(
         if (text in MERCHANT_LABEL_NODES || text in ACCOUNT_LABEL_NODES) return false
         if (text in STANDALONE_CURRENCY_SYMBOLS) return false
         if (PAYMENT_COMPLETION_MARKERS.any { text == it }) return false
+        if (CHECKOUT_CONFIRMATION_MARKERS.any { text == it }) return false
         if (text.startsWith("微信支付") || text.startsWith("支付宝")) return false
         if (AMOUNT_WITH_CURRENCY_REGEX.matches(text) || BARE_NUMBER_REGEX.matches(text)) return false
         if (ACCOUNT_KEYWORDS.any { text.contains(it) }) return false
         if (DATE_LIKE_REGEX.containsMatchIn(text)) return false
         if (NOISE_SUBSTRINGS.any { text.contains(it) }) return false
         return true
-    }
-
-    private fun buildSummary(
-        source: CaptureSource,
-        merchant: String?,
-        normalizedAmount: String,
-        accountHint: String?,
-    ): String {
-        val channelPrefix = if (source == CaptureSource.ALIPAY_ACCESSIBILITY) "支付宝：付款成功" else "微信支付：支付成功"
-        return buildString {
-            append(channelPrefix)
-            if (!merchant.isNullOrBlank()) {
-                append("，商户：")
-                append(merchant)
-            }
-            append("，实付")
-            append(normalizedAmount)
-            if (!accountHint.isNullOrBlank()) {
-                append("，付款方式：")
-                append(accountHint)
-            }
-        }
     }
 
     private fun sha256Short(input: String): String {
@@ -252,16 +286,22 @@ class WeChatPaymentNodeExtractor(
             "已支付",
             "交易成功",
             "交易完成",
-            "向商户付款",
-            "向商家付款",
-            "向个人付款",
-            "收款方",
+            "微信支付凭证",
+        )
+
+        private val CHECKOUT_CONFIRMATION_MARKERS = setOf(
+            "确认支付",
+            "立即支付",
+            "立即付款",
+            "确认付款",
+            "请输入支付密码",
+            "验证指纹",
+            "指纹支付",
+            "面容支付",
             "付款方式",
             "支付方式",
-            "付款金额",
-            "实付",
-            "微信支付凭证",
-            "账单详情",
+            "使用密码",
+            "选择支付方式",
         )
 
         private val MERCHANT_LABEL_NODES = setOf("收款方", "商户", "商家", "向商家付款", "向商户付款", "收款方名称")
@@ -287,6 +327,16 @@ class WeChatPaymentNodeExtractor(
             "去看看",
             "更多",
             "分享",
+            "确认支付",
+            "立即支付",
+            "立即付款",
+            "确认付款",
+            "请输入支付密码",
+            "验证指纹",
+            "指纹支付",
+            "面容支付",
+            "使用密码",
+            "选择支付方式",
         )
 
         private val NOISE_SUBSTRINGS = listOf(
@@ -304,6 +354,10 @@ class WeChatPaymentNodeExtractor(
             "交易单号",
             "订单号",
             "当前状态",
+            "支付密码",
+            "验证指纹",
+            "使用密码",
+            "请输入",
         )
 
         private val BARE_NUMBER_REGEX = Regex("^[+-]?(?:\\d{1,3}(?:,\\d{3})*|\\d+)(?:\\.\\d{1,2})?$")

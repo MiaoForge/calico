@@ -45,23 +45,57 @@ class CalicoNotificationListenerService : NotificationListenerService() {
             hasTextLines = hasLines,
         )
 
-        // Privacy-safe structured diagnostics only; never log raw notification text or titles.
-        Log.d(
-            LOG_TAG,
-            "notif pkg=$pkg hasLines=$hasLines groupSummary=$isGroupSummary " +
-                "ongoing=${statusBarNotification.isOngoing} reason=${diagnostic.reason} " +
-                "pay=${diagnostic.hasTransactionVerb} amt=${diagnostic.hasAmountMarker}",
-        )
-
-        val event = diagnostic.event ?: return
-        val eventBus = runCatching {
+        val entryPoint = runCatching {
             EntryPointAccessors.fromApplication(
                 applicationContext,
                 CaptureEventBusEntryPoint::class.java,
-            ).captureEventBus()
-        }.getOrNull() ?: return
+            )
+        }.getOrNull()
 
-        eventBus.tryEmit(event)
+        val sourceGroup = CheckoutSourceGroup.fromPackage(pkg)
+        var emittedEvent = diagnostic.event
+        var effectiveReason = diagnostic.reason
+        var consumedDraft = false
+
+        if (emittedEvent != null) {
+            if (sourceGroup != null) {
+                entryPoint?.pendingCheckoutDraftStore()?.clearGroup(sourceGroup)
+            }
+        } else if (!statusBarNotification.isOngoing &&
+            sourceGroup != null &&
+            filter.isPaymentCompletionReceiptWithoutAmount(pkg, title, combinedBody)
+        ) {
+            val draft = entryPoint?.pendingCheckoutDraftStore()?.consumeMatchingDraft(
+                sourceGroup = sourceGroup,
+                nowEpochMs = System.currentTimeMillis(),
+            )
+            if (draft != null) {
+                emittedEvent = draft.toRawCaptureEvent(
+                    packageName = pkg,
+                    title = title?.trim()?.takeIf { it.isNotEmpty() },
+                    timestampEpochMs = statusBarNotification.postTime,
+                )
+                effectiveReason = "DRAFT_CONSUMED"
+                consumedDraft = true
+            } else {
+                effectiveReason = "RECEIPT_NO_DRAFT"
+            }
+        }
+
+        // Privacy-safe structured diagnostics at INFO level for OEM ROMs (e.g. log.tag=I).
+        // Never log raw notification text, titles, or amount digits.
+        runCatching {
+            Log.i(
+                LOG_TAG,
+                "notif pkg=$pkg hasLines=$hasLines groupSummary=$isGroupSummary " +
+                    "ongoing=${statusBarNotification.isOngoing} reason=$effectiveReason " +
+                    "pay=${diagnostic.hasTransactionVerb} amt=${diagnostic.hasAmountMarker} " +
+                    "hasDraft=$consumedDraft",
+            )
+        }
+
+        val eventToEmit = emittedEvent ?: return
+        entryPoint?.captureEventBus()?.tryEmit(eventToEmit)
     }
 
     private companion object {
