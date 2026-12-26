@@ -134,7 +134,7 @@ fun LedgerScreen(
                     color = colors.textPrimary,
                 )
                 Text(
-                    text = "${state.filteredTransactions.size} 笔 · ${
+                    text = "共 ${state.filteredTransactions.size} 笔  ${
                         MoneyAmount(state.filteredExpenseTotalMinor, state.primaryCurrency).toDisplayString()
                     }",
                     style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
@@ -267,7 +267,7 @@ private fun HeroDualCurrencyCard(
                         color = Color.White.copy(alpha = 0.85f),
                     )
                     Text(
-                        text = "${state.primaryCurrency.code} · ${state.secondaryCurrency.code} 双币",
+                        text = "${state.primaryCurrency.code}/${state.secondaryCurrency.code} 双币",
                         fontSize = 9.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
@@ -640,7 +640,7 @@ private fun TransactionRow(
             }
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "$formattedTime · ${transaction.account}",
+                text = "$formattedTime  ${transaction.account}",
                 fontSize = 11.sp,
                 color = colors.textMuted,
                 maxLines = 1,

@@ -180,7 +180,7 @@ fun SettingsScreen(
                     Text("三花的小金库", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "本地隐私记账 · 已守护 ${state.transactionCount} 笔",
+                        text = "本地隐私记账，已守护 ${state.transactionCount} 笔",
                         style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
                         color = Color.White.copy(alpha = 0.88f),
                     )
@@ -702,7 +702,7 @@ private fun CurrencyDropdownCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${selected.code} · ${selected.displayNameZh}",
+                    text = "${selected.displayNameZh} (${selected.code})",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
@@ -724,7 +724,7 @@ private fun CurrencyDropdownCard(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = "${code.code} · ${code.displayNameZh} (${code.symbol})",
+                            text = "${code.displayNameZh} ${code.code} (${code.symbol})",
                             fontWeight = if (code == selected) FontWeight.Bold else FontWeight.Normal,
                             color = if (code == selected) colors.primary else colors.textPrimary,
                         )

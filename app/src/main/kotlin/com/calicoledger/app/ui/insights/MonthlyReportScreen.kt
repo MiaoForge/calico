@@ -221,7 +221,7 @@ fun MonthlyReportScreen(
                                     color = colors.textPrimary,
                                 )
                                 Text(
-                                    text = "${item.transactionCount} 笔 · 原币 ${
+                                    text = "${item.transactionCount} 笔，原币 ${
                                         MoneyAmount(item.originalTotalMinor, item.currency).toDisplayString()
                                     }",
                                     style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),

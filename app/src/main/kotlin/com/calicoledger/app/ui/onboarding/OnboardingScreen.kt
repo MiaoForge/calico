@@ -621,7 +621,7 @@ private fun ReadyStep(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SummaryLine("主 / 副币种", "${primaryCurrency.code} · ${secondaryCurrency.code}")
+            SummaryLine("主 / 副币种", "${primaryCurrency.code} / ${secondaryCurrency.code}")
             SummaryLine("月度预算", "${primaryCurrency.symbol}${budgetInput.ifBlank { "8000" }}")
             SummaryLine("自动记账", "已开启 $grantedCount / $totalSensitiveCount 项")
         }
@@ -697,7 +697,7 @@ private fun OnboardingCurrencyPicker(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("${selected.code} · ${selected.displayNameZh}", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Text("${selected.displayNameZh} (${selected.code})", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
             }
         }
@@ -710,7 +710,7 @@ private fun OnboardingCurrencyPicker(
                 DropdownMenuItem(
                     text = {
                         Text(
-                            text = "${code.code} · ${code.displayNameZh} (${code.symbol})",
+                            text = "${code.displayNameZh} ${code.code} (${code.symbol})",
                             fontWeight = if (code == selected) FontWeight.Bold else FontWeight.Normal,
                             color = if (code == selected) colors.primary else colors.textPrimary,
                         )

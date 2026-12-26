@@ -134,7 +134,7 @@ fun AutoCaptureConfirmSheet(
                 )
                 Text(
                     text = buildString {
-                        if (preview.isMerged) append("已自动合并去重 · ")
+                        if (preview.isMerged) append("已自动合并去重，")
                         append(if (preview.usedFallbackParser) "自动识别" else "AI 智能识别")
                     },
                     fontSize = 10.sp,
@@ -152,7 +152,7 @@ fun AutoCaptureConfirmSheet(
             if (isForeign) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "原币 ${txn.originalAmount.toDisplayString()} · 锁定汇率 ${txn.fxRateSnapshot}",
+                    text = "原币 ${txn.originalAmount.toDisplayString()}，汇率 ${txn.fxRateSnapshot}",
                     style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                     color = colors.primary,
                     modifier = Modifier
@@ -322,7 +322,7 @@ fun TransactionDetailSheet(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = "$formattedTime · ${transaction.account}",
+                            text = "$formattedTime  ${transaction.account}",
                             fontSize = 11.sp,
                             color = colors.textMuted,
                         )
