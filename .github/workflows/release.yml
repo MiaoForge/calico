@@ -1,0 +1,196 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.1.0-rc1 or v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Sign & Publish Dual-Flavor APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - name: Validate release tag & release notes
+        id: meta
+        env:
+          INPUT_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          TAG="${INPUT_TAG}"
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-rc([0-9]+))?$ ]]; then
+            echo "::error::Invalid release tag '$TAG'. Expected format: vX.Y.Z or vX.Y.Z-rcN"
+            exit 1
+          fi
+
+          IS_PRERELEASE="false"
+          if [[ "$TAG" == *"-rc"* ]]; then
+            IS_PRERELEASE="true"
+          fi
+
+          NOTES_FILE="docs/release/releasenote-${TAG}.md"
+          if [[ ! -s "$NOTES_FILE" ]]; then
+            echo "::error::Missing or empty release notes file: $NOTES_FILE"
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "notes_file=$NOTES_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and decode Android release keystore
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!var:-}" ]]; then
+              echo "::error::Missing required GitHub secret '$var'. Configure all 4 Android signing secrets before cutting a release."
+              exit 1
+            fi
+          done
+          KEYSTORE_FILE="$RUNNER_TEMP/calico-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_FILE"
+          chmod 600 "$KEYSTORE_FILE"
+          echo "keystore_path=$KEYSTORE_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: Setup JDK 17 (compile toolchain)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup JDK 21 (Gradle daemon)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Cache Android SDK 37 components
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-37*
+            ${{ env.ANDROID_HOME }}/build-tools/37*
+            ${{ env.ANDROID_HOME }}/licenses
+          key: ${{ runner.os }}-android-sdk-37-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-android-sdk-37-
+
+      - name: Accept Android SDK licenses
+        run: |
+          set -euo pipefail
+          SDKMANAGER="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null || true
+          fi
+
+      - name: Setup Gradle & validate wrapper
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+
+      - name: Test, verify manifest isolation & build signed release APKs
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          ./gradlew --no-daemon --build-cache --stacktrace \
+            -PcalicoReleaseTag="${TAG}" \
+            :core:model:test \
+            :core:pipeline:test \
+            :core:ai:test \
+            :core:database:testDebugUnitTest \
+            :capture:base:testDebugUnitTest \
+            :capture:privileged:testDebugUnitTest \
+            :app:testPersonalFullDebugUnitTest \
+            :app:testStoreCompliantDebugUnitTest \
+            :app:verifyStoreCompliantManifest \
+            :app:verifyStoreCompliantReleaseManifest \
+            :app:assemblePersonalFullRelease \
+            :app:assembleStoreCompliantRelease
+
+          if ./gradlew --no-daemon -q :app:dependencies --configuration storeCompliantReleaseRuntimeClasspath | grep -qi "capture:privileged"; then
+            echo "::error::storeCompliant release runtime classpath unexpectedly depends on :capture:privileged"
+            exit 1
+          fi
+
+      - name: Package release APKs & SHA-256 checksums
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          mkdir -p dist
+
+          PF_APK="app/build/outputs/apk/personalFull/release/app-personalFull-release.apk"
+          SC_APK="app/build/outputs/apk/storeCompliant/release/app-storeCompliant-release.apk"
+          test -f "$PF_APK"
+          test -f "$SC_APK"
+
+          cp "$PF_APK" "dist/calico-ledger-${TAG}-personalFull.apk"
+          cp "$SC_APK" "dist/calico-ledger-${TAG}-storeCompliant.apk"
+          (cd dist && sha256sum "calico-ledger-${TAG}-personalFull.apk" "calico-ledger-${TAG}-storeCompliant.apk" > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.meta.outputs.tag }}"
+          NOTES_FILE="${{ steps.meta.outputs.notes_file }}"
+          IS_PRERELEASE="${{ steps.meta.outputs.is_prerelease }}"
+
+          CREATE_FLAGS=()
+          EDIT_FLAGS=(--prerelease=false)
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            CREATE_FLAGS+=(--prerelease)
+            EDIT_FLAGS=(--prerelease)
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              "dist/calico-ledger-${TAG}-personalFull.apk" \
+              "dist/calico-ledger-${TAG}-storeCompliant.apk" \
+              "dist/SHA256SUMS.txt" \
+              --clobber
+            gh release edit "$TAG" \
+              --title "Calico Ledger ${TAG}" \
+              --notes-file "$NOTES_FILE" \
+              "${EDIT_FLAGS[@]}"
+          else
+            gh release create "$TAG" \
+              "dist/calico-ledger-${TAG}-personalFull.apk" \
+              "dist/calico-ledger-${TAG}-storeCompliant.apk" \
+              "dist/SHA256SUMS.txt" \
+              --title "Calico Ledger ${TAG}" \
+              --notes-file "$NOTES_FILE" \
+              "${CREATE_FLAGS[@]}"
+          fi
+
+      - name: Remove temporary signing keystore
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/calico-release.jks"

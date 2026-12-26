@@ -38,6 +38,17 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      - name: Cache Android SDK 37 components
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-37*
+            ${{ env.ANDROID_HOME }}/build-tools/37*
+            ${{ env.ANDROID_HOME }}/licenses
+          key: ${{ runner.os }}-android-sdk-37-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-android-sdk-37-
+
       - name: Accept Android SDK licenses
         run: |
           set -euo pipefail
@@ -50,10 +61,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
 
-      - name: Run JVM unit tests across all modules and flavors
+      - name: Test, assemble dual-flavor APKs, verify manifest & run Lint
         run: |
-          ./gradlew --no-daemon --stacktrace \
+          set -euo pipefail
+          ./gradlew --no-daemon --build-cache --stacktrace \
             :core:model:test \
             :core:pipeline:test \
             :core:ai:test \
@@ -61,26 +74,20 @@ jobs:
             :capture:base:testDebugUnitTest \
             :capture:privileged:testDebugUnitTest \
             :app:testPersonalFullDebugUnitTest \
-            :app:testStoreCompliantDebugUnitTest
-
-      - name: Assemble dual-flavor APKs & verify storeCompliant isolation
-        run: |
-          set -euo pipefail
-          ./gradlew --no-daemon --stacktrace \
+            :app:testStoreCompliantDebugUnitTest \
             :app:assemblePersonalFullDebug \
             :app:assembleStoreCompliantDebug \
-            :app:verifyStoreCompliantManifest
+            :app:verifyStoreCompliantManifest \
+            :app:lintPersonalFullDebug \
+            :app:lintStoreCompliantDebug
 
+      - name: Verify storeCompliant runtime classpath isolation
+        run: |
+          set -euo pipefail
           if ./gradlew --no-daemon -q :app:dependencies --configuration storeCompliantDebugRuntimeClasspath | grep -qi "capture:privileged"; then
             echo "::error::storeCompliant runtime classpath unexpectedly depends on :capture:privileged"
             exit 1
           fi
-
-      - name: Run Android Lint for both flavors
-        run: |
-          ./gradlew --no-daemon --stacktrace \
-            :app:lintPersonalFullDebug \
-            :app:lintStoreCompliantDebug
 
       - name: Upload Lint reports on failure
         if: failure()
