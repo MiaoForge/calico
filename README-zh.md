@@ -65,9 +65,8 @@ python3 -m http.server 8080
 
 在浏览器访问 `http://localhost:8080/design/prototype/`，右侧演示台支持模拟微信支付、支付宝、港币/美元外币消费、跨渠道去重，以及切换 Light / Dark 模式与 `personalFull` / `storeCompliant` 双 Flavor。
 
-## 里程碑规划
+## 开源协议（禁止商用）
 
-- **Phase 1**：搭建 6 模块 + `:app` Gradle 骨架、双 Flavor 编译隔离、Hilt DI、Room 双币 Schema 与 DAO 单测
-- **Phase 2**：构建极简真机捕获探针，采集脱敏后的真实动账样本（Fixture）
-- **Phase 3**：实现 `PiiSanitizer`、`DeduplicationEngine` 与 BYOK `LedgerAiParser`，基于脱敏 Fixture 跑通端到端单测
-- **Phase 4**：按 `design/design-tokens.json` 与交互原型实现 Compose UI、悬浮确认窗与月度深度报告页
+Copyright 2026 MiaoForge。本项目采用
+[PolyForm Noncommercial License 1.0.0](LICENSE)（`PolyForm-Noncommercial-1.0.0`）协议发布：
+允许个人使用、学习研究与非商业用途，**严禁任何未经授权的商业用途**。

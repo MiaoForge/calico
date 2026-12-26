@@ -88,14 +88,10 @@ console on the right lets you simulate WeChat Pay, Alipay, HKD/USD expenses,
 cross-channel deduplication, Light/Dark mode, and `personalFull` vs.
 `storeCompliant` flavors.
 
-## Roadmap
+## License
 
-- **Phase 1**: 6-module Gradle + `:app` scaffold, dual-flavor isolation, Hilt
-  DI, Room dual-currency schema & DAO unit tests
-- **Phase 2**: On-device capture probe (`NotificationListenerService`,
-  `AccessibilityService`, `SmsBroadcastReceiver`) to collect anonymized real
-  payment fixtures
-- **Phase 3**: `PiiSanitizer`, `DeduplicationEngine`, and BYOK `LedgerAiParser`
-  validated end-to-end against real anonymized fixtures
-- **Phase 4**: Jetpack Compose UI faithful to `design/design-tokens.json` and
-  `design/prototype/`, capture confirmation overlay sheet, and monthly AI report
+Copyright 2026 MiaoForge. Licensed under the
+[PolyForm Noncommercial License 1.0.0](LICENSE) (`PolyForm-Noncommercial-1.0.0`).
+Personal, educational, research, and other noncommercial uses are permitted;
+**commercial use is strictly prohibited** without separate written permission
+from the copyright holder.
