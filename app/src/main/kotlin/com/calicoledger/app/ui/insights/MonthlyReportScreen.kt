@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.R
+import com.calicoledger.app.ui.components.CategoryIconBadge
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
 import com.calicoledger.core.model.MoneyAmount
@@ -231,6 +232,50 @@ fun MonthlyReportScreen(
                                 text = MoneyAmount(item.primaryTotalMinor, state.primaryCurrency).toDisplayString(),
                                 style = TabularAmountStyle.copy(fontSize = 13.sp),
                                 color = colors.primary,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Category Distribution with CategoryIconBadge
+            val reportCategories = report?.categoryBreakdowns.orEmpty()
+            if (reportCategories.isNotEmpty()) {
+                ReportCard(title = "分类消费明细") {
+                    reportCategories.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                CategoryIconBadge(
+                                    category = item.category,
+                                    size = 32.dp,
+                                    iconSize = 16.dp,
+                                    cornerRadius = 10.dp,
+                                )
+                                Column {
+                                    Text(
+                                        text = item.category.displayNameZh,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                    )
+                                    Text(
+                                        text = "占比 ${item.sharePercentDecimal}%",
+                                        style = TabularAmountStyle.copy(fontSize = 10.sp, fontWeight = FontWeight.Normal),
+                                        color = colors.textMuted,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = MoneyAmount(item.totalAmountMinor, state.primaryCurrency).toDisplayString(),
+                                style = TabularAmountStyle.copy(fontSize = 13.sp),
+                                color = colors.textPrimary,
                             )
                         }
                     }

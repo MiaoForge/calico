@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.R
 import com.calicoledger.app.data.PendingCapturePreview
+import com.calicoledger.app.ui.components.CategoryIconBadge
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
 import com.calicoledger.core.model.CurrencyCode
@@ -299,21 +300,33 @@ fun TransactionDetailSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = transaction.merchant,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.textPrimary,
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CategoryIconBadge(
+                        category = selectedCategory,
+                        size = 40.dp,
+                        iconSize = 20.dp,
+                        cornerRadius = 14.dp,
                     )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "$formattedTime · ${transaction.account}",
-                        fontSize = 11.sp,
-                        color = colors.textMuted,
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = transaction.merchant,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "$formattedTime · ${transaction.account}",
+                            fontSize = 11.sp,
+                            color = colors.textMuted,
+                        )
+                    }
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(

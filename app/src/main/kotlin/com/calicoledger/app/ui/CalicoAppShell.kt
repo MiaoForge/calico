@@ -38,6 +38,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -156,6 +158,7 @@ fun CalicoAppShell(
                         onBuildExportCsv = settingsViewModel::buildExportCsv,
                         onExportDone = settingsViewModel::notifyExportDone,
                         onImportCsvText = settingsViewModel::importCsvText,
+                        onJumpToCapture = { currentTab = CalicoTab.CAPTURE },
                         onDismissStatus = settingsViewModel::clearStatusMessage,
                     )
                 }
@@ -251,10 +254,16 @@ private fun CalicoBottomDock(
             Box(
                 modifier = Modifier
                     .padding(horizontal = 8.dp)
-                    .width(50.dp)
+                    .width(52.dp)
                     .height(38.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.primary)
+                    .shadow(
+                        elevation = 6.dp,
+                        shape = RoundedCornerShape(15.dp),
+                        ambientColor = colors.primary.copy(alpha = 0.45f),
+                        spotColor = colors.primary.copy(alpha = 0.45f),
+                    )
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(Brush.linearGradient(colors.heroGradient))
                     .clickable(onClick = onQuickAdd),
                 contentAlignment = Alignment.Center,
             ) {
@@ -290,7 +299,7 @@ private fun DockTabItem(
     modifier: Modifier = Modifier,
 ) {
     val colors = CalicoTheme.colors
-    val tint = if (selected) colors.primary else colors.textMuted
+    val tint = if (selected) colors.primary else colors.textMuted.copy(alpha = 0.85f)
     Column(
         modifier = modifier
             .clickable(
@@ -306,12 +315,12 @@ private fun DockTabItem(
             imageVector = tab.icon,
             contentDescription = tab.labelZh,
             tint = tint,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(21.dp),
         )
         Text(
             text = tab.labelZh,
             fontSize = 10.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
             color = tint,
         )
     }

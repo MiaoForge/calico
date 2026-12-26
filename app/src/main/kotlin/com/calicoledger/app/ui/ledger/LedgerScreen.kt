@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.R
+import com.calicoledger.app.ui.components.CategoryIconBadge
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
 import com.calicoledger.app.ui.theme.TabularHeroFractionStyle
@@ -211,13 +213,14 @@ private fun LedgerTopHeader(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(6.dp)
+                        .size(5.dp)
                         .clip(CircleShape)
                         .background(colors.primary),
                 )
                 Text(
                     text = "三花值班中",
                     fontSize = 10.sp,
+                    lineHeight = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.primary,
                 )
@@ -353,6 +356,7 @@ private fun HeroDualCurrencyCard(
 
             Box(
                 modifier = Modifier
+                    .padding(end = 2.dp, bottom = 2.dp)
                     .scale(scale)
                     .clickable {
                         bounce = true
@@ -378,13 +382,16 @@ private fun HeroDualCurrencyCard(
                 }
                 Text(
                     text = "戳我",
-                    fontSize = 9.sp,
+                    fontSize = 8.5.sp,
+                    lineHeight = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color(0xFF2E231D),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .offset(x = 4.dp, y = 4.dp)
                         .clip(CircleShape)
                         .background(Color(0xFFFCD34D))
+                        .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
                         .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
@@ -457,28 +464,51 @@ private fun HeroDualCurrencyCard(
         Spacer(Modifier.height(10.dp))
         HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
         Spacer(Modifier.height(8.dp))
-        Row(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1.25f),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("参考汇率", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+                Text(
+                    text = "参考汇率",
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = Color.White.copy(alpha = 0.78f),
+                )
                 Text(
                     text = state.fxHintText,
-                    style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    style = TabularAmountStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold),
                     color = Color.White,
+                    maxLines = 1,
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 10.dp)
+                    .width(1.dp)
+                    .height(14.dp)
+                    .background(Color.White.copy(alpha = 0.22f)),
+            )
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(0.85f),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("日均花销", fontSize = 11.sp, color = Color.White.copy(alpha = 0.78f))
+                Text(
+                    text = "日均花销",
+                    fontSize = 10.sp,
+                    lineHeight = 14.sp,
+                    color = Color.White.copy(alpha = 0.78f),
+                )
                 Text(
                     text = MoneyAmount(state.dailyAvgMinor, state.primaryCurrency).toDisplayString(),
-                    style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                    style = TabularAmountStyle.copy(fontSize = 10.5.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold),
                     color = Color.White,
+                    maxLines = 1,
                 )
             }
         }
@@ -596,23 +626,18 @@ private fun TransactionRow(
             .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(colors.surfaceMuted),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = transaction.category.displayNameZh.take(1),
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.primary,
+        Box(modifier = Modifier.size(40.dp)) {
+            CategoryIconBadge(
+                category = transaction.category,
+                size = 38.dp,
+                iconSize = 19.dp,
+                cornerRadius = 13.dp,
+                modifier = Modifier.align(Alignment.Center),
             )
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .size(10.dp)
+                    .size(11.dp)
                     .clip(CircleShape)
                     .background(sourceColor)
                     .border(1.5.dp, colors.surface, CircleShape),

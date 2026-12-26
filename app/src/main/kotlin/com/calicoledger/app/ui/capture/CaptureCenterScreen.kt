@@ -22,10 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -34,8 +38,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -57,11 +60,17 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.calicoledger.app.ui.components.CalicoSwitch
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.database.entity.CaptureLogEntity
 import com.calicoledger.core.database.entity.CaptureLogStatus
+
+private enum class LowerPanelTab(val labelZh: String) {
+    LOGS("捕获日志"),
+    SANDBOX("脱敏沙盒"),
+}
 
 @Composable
 fun CaptureCenterScreen(
@@ -83,8 +92,8 @@ fun CaptureCenterScreen(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var lowerTab by remember { mutableStateOf(LowerPanelTab.LOGS) }
 
-    // Refresh system permission grants automatically when user returns from Settings.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -115,8 +124,13 @@ fun CaptureCenterScreen(
     }
 
     val activeCount = state.channels.count { it.type in state.enabledChannels }
+    val showRestrictedSettingsBanner = !state.isStoreCompliant && state.channels.any {
+        (it.type == CaptureChannelType.NOTIFICATION || it.type == CaptureChannelType.ACCESSIBILITY) &&
+            it.requiresRestrictedSettingsHint &&
+            !it.isPermissionGranted
+    }
 
-    // Fixed-viewport Tab 3: outer Column fixed, inner Column scrolls cleanly.
+    // Fixed-viewport Tab 3: two cleanly rounded bounded cards with inner scroll, never clipped at bottom dock.
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -131,44 +145,40 @@ fun CaptureCenterScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("三花的顺风耳", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-            Text(
-                text = if (state.isStoreCompliant) {
-                    "storeCompliant 合规版 · $activeCount/${state.channels.size}"
-                } else {
-                    "personalFull 全功能版 · $activeCount/${state.channels.size}"
-                },
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.primary,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(colors.primary.copy(alpha = 0.12f))
                     .padding(horizontal = 9.dp, vertical = 4.dp),
-            )
+            ) {
+                Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(colors.primary))
+                Text(
+                    text = if (state.isStoreCompliant) {
+                        "合规版 · $activeCount/${state.channels.size}"
+                    } else {
+                        "全功能版 · $activeCount/${state.channels.size}"
+                    },
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                )
+            }
         }
 
-        // Quick action row
+        // Quick Action Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            QuickActionChip("测试去重抓账", Icons.Rounded.Bolt, onTriggerTestCapture, Modifier.weight(1.15f))
+            QuickActionChip("邮件账单", Icons.Rounded.Email, onOpenEmailImport, Modifier.weight(0.9f))
             QuickActionChip(
-                label = "测试去重抓账",
-                icon = Icons.Rounded.Bolt,
-                onClick = onTriggerTestCapture,
-                modifier = Modifier.weight(1f),
-            )
-            QuickActionChip(
-                label = "邮件账单",
-                icon = Icons.Rounded.Email,
-                onClick = onOpenEmailImport,
-                modifier = Modifier.weight(1f),
-            )
-            QuickActionChip(
-                label = "导入 CSV",
-                icon = Icons.Rounded.UploadFile,
-                onClick = { csvOpenLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
-                modifier = Modifier.weight(1f),
+                "导入 CSV",
+                Icons.Rounded.UploadFile,
+                { csvOpenLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
+                Modifier.weight(0.9f),
             )
         }
 
@@ -179,7 +189,7 @@ fun CaptureCenterScreen(
                     .clip(RoundedCornerShape(14.dp))
                     .background(colors.primary.copy(alpha = 0.12f))
                     .clickable(onClick = onDismissStatus)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -188,27 +198,72 @@ fun CaptureCenterScreen(
             }
         }
 
-        // Bounded inner-scrollable content
+        // Card 1: Bounded Auto-Capture Channels Card
         Column(
             modifier = Modifier
-                .weight(1f)
+                .weight(1.15f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .clip(RoundedCornerShape(26.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.borderHairline, RoundedCornerShape(26.dp)),
         ) {
-            // Capture Channels Card
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(24.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("自动捕获通道", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Text("自动盯账通道", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Text(
+                    text = "已开启 $activeCount/${state.channels.size}",
+                    fontSize = 11.sp,
+                    color = colors.textSecondary,
+                )
+            }
+            HorizontalDivider(color = colors.borderHairline)
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                // Single consolidated Android 13+ restricted-settings banner (never repeated per row or for SMS).
+                if (showRestrictedSettingsBanner) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.primary.copy(alpha = 0.08f))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shield,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Text(
+                            text = "个人侧载版如遇系统禁止开启，请先到应用信息右上角「允许受限设置」",
+                            fontSize = 10.sp,
+                            lineHeight = 14.sp,
+                            color = colors.primaryAccent,
+                        )
+                    }
+                }
+
                 state.channels.forEachIndexed { index, descriptor ->
-                    if (index > 0) HorizontalDivider(color = colors.borderHairline)
+                    if (index > 0) {
+                        HorizontalDivider(
+                            color = colors.borderHairline.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
                     ChannelPermissionRow(
                         descriptor = descriptor,
                         enabled = descriptor.type in state.enabledChannels,
@@ -223,118 +278,144 @@ fun CaptureCenterScreen(
                     )
                 }
             }
+        }
 
-            // Live PiiSanitizer Sandbox Card
-            Column(
+        // Card 2: Bounded Privacy Sandbox & Capture Logs Card
+        Column(
+            modifier = Modifier
+                .weight(0.85f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(26.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.borderHairline, RoundedCornerShape(26.dp)),
+        ) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(24.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(colors.surfaceMuted)
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
+                    LowerPanelTab.entries.forEach { tab ->
+                        val active = tab == lowerTab
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) colors.surface else Color.Transparent)
+                                .clickable { lowerTab = tab }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = tab.labelZh,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                color = if (active) colors.textPrimary else colors.textSecondary,
+                            )
+                        }
+                    }
+                }
+
+                if (lowerTab == LowerPanelTab.LOGS && state.recentLogs.isNotEmpty()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onClearLogs)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text("端侧隐私脱敏实时体验", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(2.dp))
+                        Text("清空", fontSize = 10.sp, color = colors.textMuted)
                     }
+                } else if (lowerTab == LowerPanelTab.SANDBOX) {
                     Text(
                         text = "填充示例",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.primary,
-                        modifier = Modifier.clickable(onClick = onFillSandboxSample),
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(onClick = onFillSandboxSample)
+                            .padding(horizontal = 6.dp, vertical = 3.dp),
                     )
                 }
-                OutlinedTextField(
-                    value = state.sandboxInput,
-                    onValueChange = onSandboxInputChange,
-                    placeholder = { Text("输入含卡号/手机号/余额的短信，实时预览脱敏效果", fontSize = 11.sp) },
-                    minLines = 2,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = colors.primary,
-                        unfocusedBorderColor = colors.borderHairline,
-                        focusedContainerColor = colors.canvas,
-                        unfocusedContainerColor = colors.canvas,
-                        focusedTextColor = colors.textPrimary,
-                        unfocusedTextColor = colors.textPrimary,
-                    ),
-                )
-                if (state.sandboxInput.isNotBlank()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF1E1B18))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = "已拦截 ${state.sandboxRedactionCount} 处隐私 · 规则：${
-                                state.sandboxAppliedRules.joinToString("、") { it.name }.ifEmpty { "无" }
-                            }",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFFFCD34D),
-                        )
-                        Text(
-                            text = state.sandboxOutput,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color(0xFF93C5FD),
-                        )
-                    }
-                }
             }
+            HorizontalDivider(color = colors.borderHairline)
 
-            // Recent Capture Logs Card
             Column(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surface)
-                    .border(1.dp, colors.borderHairline, RoundedCornerShape(24.dp))
-                    .padding(14.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("近期捕获与去重日志", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    if (state.recentLogs.isNotEmpty()) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clickable(onClick = onClearLogs),
-                        ) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
-                            Spacer(Modifier.width(2.dp))
-                            Text("清空", fontSize = 11.sp, color = colors.textMuted)
+                when (lowerTab) {
+                    LowerPanelTab.LOGS -> {
+                        if (state.recentLogs.isEmpty()) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("暂无捕获日志，点击上方「测试去重抓账」试试看", fontSize = 11.sp, color = colors.textMuted)
+                            }
+                        } else {
+                            state.recentLogs.forEach { log ->
+                                CaptureLogRow(log)
+                            }
                         }
                     }
-                }
-                if (state.recentLogs.isEmpty()) {
-                    Text("暂无捕获日志，点击上方「测试去重抓账」试试看。", fontSize = 11.sp, color = colors.textMuted)
-                } else {
-                    state.recentLogs.forEach { log ->
-                        CaptureLogRow(log)
+
+                    LowerPanelTab.SANDBOX -> {
+                        OutlinedTextField(
+                            value = state.sandboxInput,
+                            onValueChange = onSandboxInputChange,
+                            placeholder = { Text("输入含卡号/手机号/余额的短信，实时验证脱敏效果", fontSize = 11.sp) },
+                            minLines = 2,
+                            maxLines = 3,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = colors.primary,
+                                unfocusedBorderColor = colors.borderHairline,
+                                focusedContainerColor = colors.canvas,
+                                unfocusedContainerColor = colors.canvas,
+                                focusedTextColor = colors.textPrimary,
+                                unfocusedTextColor = colors.textPrimary,
+                            ),
+                        )
+                        if (state.sandboxInput.isNotBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF1E1B18))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "已拦截 ${state.sandboxRedactionCount} 处隐私 · ${
+                                        state.sandboxAppliedRules.joinToString("、") { it.name }.ifEmpty { "无" }
+                                    }",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFFCD34D),
+                                )
+                                Text(
+                                    text = state.sandboxOutput,
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = Color(0xFF93C5FD),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -349,10 +430,18 @@ fun CaptureCenterScreen(
     }
 }
 
+private fun channelVisual(type: CaptureChannelType): Pair<ImageVector, Color> = when (type) {
+    CaptureChannelType.NOTIFICATION -> Icons.Rounded.Notifications to Color(0xFF3B82F6)
+    CaptureChannelType.ACCESSIBILITY -> Icons.Rounded.AccessibilityNew to Color(0xFF10B981)
+    CaptureChannelType.BANK_SMS -> Icons.Rounded.Sms to Color(0xFF8B5CF6)
+    CaptureChannelType.EMAIL_BILL -> Icons.Rounded.Email to Color(0xFF06B6D4)
+    CaptureChannelType.CSV_IMPORT -> Icons.Rounded.TableChart to Color(0xFFE87A3E)
+}
+
 @Composable
 private fun QuickActionChip(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -369,7 +458,14 @@ private fun QuickActionChip(
     ) {
         Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary, maxLines = 1)
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -381,59 +477,80 @@ private fun ChannelPermissionRow(
     onGrantClick: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+    val (icon, tint) = channelVisual(descriptor.type)
+    val isPrivileged = descriptor.type == CaptureChannelType.ACCESSIBILITY ||
+        descriptor.type == CaptureChannelType.BANK_SMS
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.copy(alpha = if (colors.isDark) 0.18f else 0.12f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(descriptor.displayNameZh, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                    val granted = descriptor.isPermissionGranted
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = descriptor.displayNameZh,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.textPrimary,
+                )
+                if (isPrivileged) {
                     Text(
-                        text = if (granted) "已授权" else "去授权",
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (granted) colors.income else colors.primary,
+                        text = "自用版",
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tint,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(
-                                if (granted) colors.income.copy(alpha = 0.12f)
-                                else colors.primary.copy(alpha = 0.12f),
-                            )
-                            .clickable(enabled = !granted, onClick = onGrantClick)
-                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                            .background(tint.copy(alpha = 0.12f))
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
                     )
                 }
-                Spacer(Modifier.height(2.dp))
-                Text(descriptor.descriptionZh, fontSize = 11.sp, color = colors.textSecondary)
+                val granted = descriptor.isPermissionGranted
+                Text(
+                    text = if (granted) "已授权" else "去授权",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (granted) colors.income else colors.primary,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(
+                            if (granted) colors.income.copy(alpha = 0.12f)
+                            else colors.primary.copy(alpha = 0.12f),
+                        )
+                        .clickable(enabled = !granted, onClick = onGrantClick)
+                        .padding(horizontal = 6.dp, vertical = 1.5.dp),
+                )
             }
-            Spacer(Modifier.width(8.dp))
-            Switch(
-                checked = enabled,
-                onCheckedChange = onToggle,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = colors.primary,
-                ),
-            )
-        }
-        if (descriptor.requiresRestrictedSettingsHint && !descriptor.isPermissionGranted) {
+            Spacer(Modifier.height(2.dp))
             Text(
-                text = "提示：Android 13+ 侧载应用需先在系统应用信息右上角「允许受限设置」后再开启授权。",
-                fontSize = 10.sp,
-                color = colors.primaryAccent,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(colors.primary.copy(alpha = 0.08f))
-                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                text = descriptor.descriptionZh,
+                fontSize = 10.5.sp,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
+
+        CalicoSwitch(
+            checked = enabled,
+            onCheckedChange = onToggle,
+        )
     }
 }
 

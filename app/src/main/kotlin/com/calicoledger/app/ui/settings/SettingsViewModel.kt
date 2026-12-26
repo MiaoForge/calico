@@ -48,6 +48,7 @@ data class SettingsUiState(
     val connectionTestMessage: String? = null,
     val connectionTestSuccess: Boolean? = null,
     val statusMessage: String? = null,
+    val transactionCount: Int = 0,
 )
 
 @HiltViewModel
@@ -90,6 +91,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             ledgerRepository.observeCurrencyRates().collect { rates ->
                 _uiState.update { it.copy(currencyRates = rates) }
+            }
+        }
+        viewModelScope.launch {
+            ledgerRepository.observeAllTransactions().collect { txns ->
+                _uiState.update { it.copy(transactionCount = txns.size) }
             }
         }
     }
