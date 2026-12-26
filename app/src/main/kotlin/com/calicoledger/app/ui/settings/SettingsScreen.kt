@@ -2,12 +2,10 @@ package com.calicoledger.app.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,33 +16,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.CurrencyExchange
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Payments
+import androidx.compose.material.icons.rounded.Radar
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.UploadFile
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,27 +47,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.BuildConfig
 import com.calicoledger.app.R
 import com.calicoledger.app.data.ThemeMode
-import com.calicoledger.app.ui.components.CalicoSwitch
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
 import com.calicoledger.core.model.CurrencyCode
 import com.calicoledger.core.model.CurrencyRate
 import com.calicoledger.core.model.MoneyAmount
 import kotlinx.coroutines.launch
-import java.math.BigDecimal
-import java.math.RoundingMode
 
 @Composable
 fun SettingsScreen(
@@ -109,9 +96,15 @@ fun SettingsScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var editingBudget by remember { mutableStateOf(false) }
+    var showPrimaryPicker by remember { mutableStateOf(false) }
+    var showSecondaryPicker by remember { mutableStateOf(false) }
+    var showThemePicker by remember { mutableStateOf(false) }
+    var showBudgetDialog by remember { mutableStateOf(false) }
+    var showFxRatesSheet by remember { mutableStateOf(false) }
     var editingRate by remember { mutableStateOf<CurrencyRate?>(null) }
-    var debugExpanded by remember { mutableStateOf(false) }
+    var showAiSheet by remember { mutableStateOf(false) }
+    var showAboutDialog by remember { mutableStateOf(false) }
+    var showDebugDialog by remember { mutableStateOf(false) }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
@@ -144,7 +137,15 @@ fun SettingsScreen(
         }
     }
 
-    // Fixed-viewport Tab 4: warm Hero status card + single bounded grouped settings container.
+    val fxSummary = remember(state.currencyRates, state.primaryCurrency, state.secondaryCurrency) {
+        val direct = state.currencyRates.firstOrNull {
+            it.baseCurrency == state.secondaryCurrency && it.quoteCurrency == state.primaryCurrency
+        } ?: state.currencyRates.firstOrNull()
+        direct?.let { "1 ${it.baseCurrency.code} ≈ ${formatRateForDisplay(it.rateDecimal)} ${it.quoteCurrency.code}" }
+            ?: "点击查看"
+    }
+
+    // Fixed-viewport Tab 4: compact fixed top card + inner-scrollable grouped menu list.
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -152,60 +153,35 @@ fun SettingsScreen(
             .padding(top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Header
-        Text("小金库设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        Text("设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
 
-        // Warm Gradient Vault Hero Status Card
-        Column(
+        // Compact warm gradient status card
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(22.dp))
                 .background(Brush.linearGradient(colors.heroGradient))
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.calico_mascot_main),
-                    contentDescription = "小三花",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(15.dp)),
+            Image(
+                painter = painterResource(R.drawable.calico_mascot_main),
+                contentDescription = "小三花",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text("三花账本", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Spacer(Modifier.height(1.dp))
+                Text(
+                    text = "本地隐私记账，已守护 ${state.transactionCount} 笔",
+                    style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
+                    color = Color.White.copy(alpha = 0.88f),
                 )
-                Column {
-                    Text("三花的小金库", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "本地隐私记账，已守护 ${state.transactionCount} 笔",
-                        style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
-                        color = Color.White.copy(alpha = 0.88f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.18f))
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable(onClick = onJumpToCapture),
-                ) {
-                    Text("管理自动记账", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFDE68A))
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = Color(0xFFFDE68A),
-                        modifier = Modifier.size(15.dp),
-                    )
-                }
             }
         }
 
@@ -225,414 +201,183 @@ fun SettingsScreen(
             }
         }
 
-        // Single bounded rounded settings container (never clips cards across bottom dock!)
+        // Bounded inner-scrollable grouped menu list
         Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(26.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderHairline, RoundedCornerShape(26.dp)),
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-            ) {
-                // Section 1: Dual Currency & FX
-                SettingsSection(title = "多币种与自动换算") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        CurrencyDropdownCard(
-                            label = "主货币（汇总核算）",
-                            selected = state.primaryCurrency,
-                            onSelect = onSelectPrimaryCurrency,
-                            modifier = Modifier.weight(1f),
-                        )
-                        CurrencyDropdownCard(
-                            label = "副货币（双重展示）",
-                            selected = state.secondaryCurrency,
-                            onSelect = onSelectSecondaryCurrency,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+            // Group 1: 通用
+            SettingsMenuGroup(title = "通用") {
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Payments,
+                    tint = Color(0xFFE87A3E),
+                    title = "主货币",
+                    value = "${state.primaryCurrency.displayNameZh} (${state.primaryCurrency.code})",
+                    onClick = { showPrimaryPicker = true },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.CurrencyExchange,
+                    tint = Color(0xFF0EA5E9),
+                    title = "副货币",
+                    value = "${state.secondaryCurrency.displayNameZh} (${state.secondaryCurrency.code})",
+                    onClick = { showSecondaryPicker = true },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.SwapHoriz,
+                    tint = Color(0xFF10B981),
+                    title = "参考汇率",
+                    value = fxSummary,
+                    onClick = { showFxRatesSheet = true },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.AccountBalanceWallet,
+                    tint = Color(0xFFF59E0B),
+                    title = "月度预算",
+                    value = MoneyAmount(state.monthlyBudgetMinor, state.primaryCurrency).toDisplayString(),
+                    onClick = { showBudgetDialog = true },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Palette,
+                    tint = Color(0xFF8B5CF6),
+                    title = "外观主题",
+                    value = state.themeMode.displayNameZh,
+                    onClick = { showThemePicker = true },
+                )
+            }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { editingBudget = true }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text("月度预算", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                            Text("历史账单按记账时汇率锁定", fontSize = 10.sp, color = colors.textMuted)
-                        }
-                        Text(
-                            text = "${MoneyAmount(state.monthlyBudgetMinor, state.primaryCurrency).toDisplayString()} ›",
-                            style = TabularAmountStyle.copy(fontSize = 13.sp),
-                            color = colors.primary,
-                        )
-                    }
+            // Group 2: 智能与记账
+            SettingsMenuGroup(title = "智能与记账") {
+                SettingsMenuRow(
+                    icon = Icons.Rounded.AutoAwesome,
+                    tint = Color(0xFFE87A3E),
+                    title = "AI 助手",
+                    value = if (state.aiEnabled) "已开启" else "未开启",
+                    onClick = { showAiSheet = true },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Radar,
+                    tint = Color(0xFF06B6D4),
+                    title = "自动记账通道",
+                    value = "管理",
+                    onClick = onJumpToCapture,
+                )
+            }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("参考汇率（点击微调）", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
-                            modifier = Modifier.clickable(onClick = onRefreshRates),
-                        ) {
-                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = colors.primary, modifier = Modifier.size(13.dp))
-                            Text("立即刷新", fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = colors.primary)
-                        }
-                    }
+            // Group 3: 数据与备份
+            SettingsMenuGroup(title = "数据与备份") {
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Download,
+                    tint = Color(0xFF10B981),
+                    title = "导出双币账单 (CSV)",
+                    value = "",
+                    onClick = { exportCsvLauncher.launch("calico_ledger_export.csv") },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.UploadFile,
+                    tint = Color(0xFF3B82F6),
+                    title = "导入账单 (CSV)",
+                    value = "",
+                    onClick = { importCsvLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
+                )
+            }
 
-                    state.currencyRates.forEach { rate ->
-                        val displayRate = formatRateForDisplay(rate.rateDecimal)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(colors.canvas)
-                                .clickable { editingRate = rate }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Text(
-                                    text = "1 ${rate.baseCurrency.code} → ${rate.quoteCurrency.code}",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.textPrimary,
-                                )
-                                if (rate.isManualOverride) {
-                                    Text(
-                                        text = "手动",
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = colors.primary,
-                                        modifier = Modifier
-                                            .clip(CircleShape)
-                                            .background(colors.primary.copy(alpha = 0.12f))
-                                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = displayRate,
-                                style = TabularAmountStyle.copy(fontSize = 12.sp),
-                                color = colors.textSecondary,
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = colors.borderHairline)
-
-                // Section 2: Theme
-                SettingsSection(title = "外观主题") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(colors.surfaceMuted)
-                            .padding(3.dp),
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            val active = state.themeMode == mode
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(if (active) colors.surface else Color.Transparent)
-                                    .clickable { onSelectThemeMode(mode) }
-                                    .padding(vertical = 8.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = mode.displayNameZh,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (active) colors.primary else colors.textSecondary,
-                                )
-                            }
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = colors.borderHairline)
-
-                // Section 3: AI Assistant
-                SettingsSection(title = "AI 助手") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("启用 AI 辅助解析与洞察", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
-                            Text("关闭时使用本地规则自动分类", fontSize = 10.sp, color = colors.textMuted)
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        CalicoSwitch(
-                            checked = state.aiEnabled,
-                            onCheckedChange = onToggleAiEnabled,
-                        )
-                    }
-
-                    OutlinedTextField(
-                        value = state.aiBaseUrlInput,
-                        onValueChange = onAiBaseUrlChange,
-                        label = { Text("服务地址") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = settingsFieldColors(),
-                    )
-
-                    OutlinedTextField(
-                        value = state.aiModelInput,
-                        onValueChange = onAiModelChange,
-                        label = { Text("模型名称") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = settingsFieldColors(),
-                    )
-
-                    if (state.discoveredModels.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            state.discoveredModels.forEach { modelId ->
-                                val selected = modelId == state.aiModelInput
-                                Text(
-                                    text = modelId,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (selected) Color.White else colors.primary,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (selected) colors.primary else colors.primary.copy(alpha = 0.1f))
-                                        .clickable { onAiModelChange(modelId) }
-                                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = state.apiKeyInput,
-                        onValueChange = onApiKeyChange,
-                        label = {
-                            Text(
-                                if (state.hasStoredApiKey) "API Key（已加密保存，留空不修改）" else "API Key（本地服务可留空）",
-                            )
-                        },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = settingsFieldColors(),
-                    )
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onTestConnection,
-                            enabled = !state.isTestingConnection,
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            if (state.isTestingConnection) {
-                                CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(6.dp))
-                            }
-                            Text("测试连接", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        Button(
-                            onClick = onSaveAiSettings,
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
-                            shape = CircleShape,
-                        ) {
-                            Text("保存", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-
-                    if (state.hasStoredApiKey) {
-                        Text(
-                            text = "清除已保存的 API Key",
-                            fontSize = 11.sp,
-                            color = colors.alert,
-                            modifier = Modifier.clickable(onClick = onClearApiKey),
-                        )
-                    }
-
-                    state.connectionTestMessage?.let { msg ->
-                        val ok = state.connectionTestSuccess == true
-                        Text(
-                            text = msg,
-                            fontSize = 11.sp,
-                            color = if (ok) colors.income else colors.alert,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background((if (ok) colors.income else colors.alert).copy(alpha = 0.1f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-
-                HorizontalDivider(color = colors.borderHairline)
-
-                // Section 4: Data Backup & Privacy
-                SettingsSection(title = "数据备份与隐私") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Button(
-                            onClick = { exportCsvLauncher.launch("calico_ledger_export.csv") },
-                            colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("导出双币 CSV", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = { importCsvLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
-                            shape = CircleShape,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("导入 CSV", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.canvas)
-                            .padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        Icon(Icons.Rounded.Shield, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
-                        Text(
-                            text = "账单默认仅存在本机；密钥加密保存；发送到 AI 的内容会自动移除余额、手机号和证件号。",
-                            fontSize = 10.5.sp,
-                            lineHeight = 15.sp,
-                            color = colors.textSecondary,
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onReplayOnboarding,
-                        shape = CircleShape,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("重新查看新手引导", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                    }
-
-                    if (BuildConfig.DEBUG) {
-                        HorizontalDivider(color = colors.borderHairline, modifier = Modifier.padding(top = 4.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { debugExpanded = !debugExpanded }
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "调试工具（仅 Debug）",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.textMuted,
-                            )
-                            Icon(
-                                imageVector = if (debugExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                contentDescription = null,
-                                tint = colors.textMuted,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                        AnimatedVisibility(visible = debugExpanded) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                OutlinedButton(
-                                    onClick = onDebugSimulateCapture,
-                                    shape = CircleShape,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("模拟抓账", fontSize = 10.5.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = onDebugSimulateDedup,
-                                    shape = CircleShape,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("模拟去重", fontSize = 10.5.sp)
-                                }
-                                OutlinedButton(
-                                    onClick = onDebugLoadSamples,
-                                    shape = CircleShape,
-                                    modifier = Modifier.weight(1f),
-                                ) {
-                                    Text("示例账单", fontSize = 10.5.sp)
-                                }
-                            }
-                        }
-                    }
-
-                    Text(
-                        text = "三花账本 v${BuildConfig.VERSION_NAME}",
-                        fontSize = 10.sp,
-                        color = colors.textMuted,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 6.dp),
+            // Group 4: 其他
+            SettingsMenuGroup(title = "其他") {
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Explore,
+                    tint = Color(0xFFEC4899),
+                    title = "新手引导",
+                    value = "查看",
+                    onClick = onReplayOnboarding,
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Info,
+                    tint = Color(0xFF8C7A6C),
+                    title = "关于三花账本",
+                    value = "v${BuildConfig.VERSION_NAME}",
+                    showChevron = false,
+                    onClick = { showAboutDialog = true },
+                )
+                if (BuildConfig.DEBUG) {
+                    MenuDivider()
+                    SettingsMenuRow(
+                        icon = Icons.Rounded.Build,
+                        tint = Color(0xFF6366F1),
+                        title = "调试工具",
+                        value = "",
+                        onClick = { showDebugDialog = true },
                     )
                 }
             }
+
+            Spacer(Modifier.height(4.dp))
         }
     }
 
-    if (editingBudget) {
+    if (showPrimaryPicker) {
+        SingleChoiceDialog(
+            title = "选择主货币",
+            options = CurrencyCode.entries.map { it to "${it.displayNameZh} ${it.code} (${it.symbol})" },
+            selected = state.primaryCurrency,
+            onSelect = onSelectPrimaryCurrency,
+            onDismiss = { showPrimaryPicker = false },
+        )
+    }
+
+    if (showSecondaryPicker) {
+        SingleChoiceDialog(
+            title = "选择副货币",
+            options = CurrencyCode.entries.map { it to "${it.displayNameZh} ${it.code} (${it.symbol})" },
+            selected = state.secondaryCurrency,
+            onSelect = onSelectSecondaryCurrency,
+            onDismiss = { showSecondaryPicker = false },
+        )
+    }
+
+    if (showThemePicker) {
+        SingleChoiceDialog(
+            title = "选择外观主题",
+            options = ThemeMode.entries.map { it to it.displayNameZh },
+            selected = state.themeMode,
+            onSelect = onSelectThemeMode,
+            onDismiss = { showThemePicker = false },
+        )
+    }
+
+    if (showBudgetDialog) {
         SingleValueEditDialog(
             title = "修改月度预算 (${state.primaryCurrency.code})",
             initialValue = MoneyAmount(state.monthlyBudgetMinor, state.primaryCurrency).toBigDecimal().toPlainString(),
-            onDismiss = { editingBudget = false },
+            onDismiss = { showBudgetDialog = false },
             onConfirm = {
                 onUpdateBudget(it)
-                editingBudget = false
+                showBudgetDialog = false
             },
+        )
+    }
+
+    if (showFxRatesSheet) {
+        FxRatesBottomSheet(
+            rates = state.currencyRates,
+            onEditRate = { editingRate = it },
+            onRefreshRates = onRefreshRates,
+            onClose = { showFxRatesSheet = false },
         )
     }
 
     editingRate?.let { rate ->
         SingleValueEditDialog(
-            title = "微调参考汇率 1 ${rate.baseCurrency.code} → ${rate.quoteCurrency.code}",
+            title = "微调汇率 1 ${rate.baseCurrency.code} 兑换 ${rate.quoteCurrency.code}",
             initialValue = rate.rateDecimal,
             onDismiss = { editingRate = null },
             onConfirm = {
@@ -641,146 +386,124 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showAiSheet) {
+        AiSettingsBottomSheet(
+            state = state,
+            onToggleAiEnabled = onToggleAiEnabled,
+            onAiBaseUrlChange = onAiBaseUrlChange,
+            onAiModelChange = onAiModelChange,
+            onApiKeyChange = onApiKeyChange,
+            onSaveAiSettings = onSaveAiSettings,
+            onClearApiKey = onClearApiKey,
+            onTestConnection = onTestConnection,
+            onClose = { showAiSheet = false },
+        )
+    }
+
+    if (showAboutDialog) {
+        AboutPrivacyDialog(onDismiss = { showAboutDialog = false })
+    }
+
+    if (showDebugDialog && BuildConfig.DEBUG) {
+        DebugToolsDialog(
+            onSimulateCapture = onDebugSimulateCapture,
+            onSimulateDedup = onDebugSimulateDedup,
+            onLoadSamples = onDebugLoadSamples,
+            onDismiss = { showDebugDialog = false },
+        )
+    }
 }
 
-private fun formatRateForDisplay(rateDecimal: String): String =
-    runCatching {
-        BigDecimal(rateDecimal.trim())
-            .setScale(4, RoundingMode.HALF_UP)
-            .stripTrailingZeros()
-            .toPlainString()
-    }.getOrDefault(rateDecimal)
-
 @Composable
-private fun SettingsSection(
+private fun SettingsMenuGroup(
     title: String,
     content: @Composable () -> Unit,
 ) {
     val colors = CalicoTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = title,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
             color = colors.textMuted,
-            letterSpacing = 0.5.sp,
+            modifier = Modifier.padding(start = 6.dp),
         )
-        content()
-    }
-}
-
-@Composable
-private fun CurrencyDropdownCard(
-    label: String,
-    selected: CurrencyCode,
-    onSelect: (CurrencyCode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = CalicoTheme.colors
-    var expanded by remember { mutableStateOf(false) }
-
-    Box(modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.canvas)
-                .border(1.dp, colors.borderHairline, RoundedCornerShape(16.dp))
-                .clickable { expanded = true }
-                .padding(horizontal = 11.dp, vertical = 9.dp),
+                .clip(RoundedCornerShape(22.dp))
+                .background(colors.surface)
+                .border(1.dp, colors.borderHairline, RoundedCornerShape(22.dp)),
         ) {
-            Text(label, fontSize = 10.sp, color = colors.textMuted)
-            Spacer(Modifier.height(3.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "${selected.displayNameZh} (${selected.code})",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                )
-                Icon(
-                    imageVector = Icons.Rounded.ExpandMore,
-                    contentDescription = null,
-                    tint = colors.textSecondary,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            containerColor = colors.surface,
-        ) {
-            CurrencyCode.entries.forEach { code ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = "${code.displayNameZh} ${code.code} (${code.symbol})",
-                            fontWeight = if (code == selected) FontWeight.Bold else FontWeight.Normal,
-                            color = if (code == selected) colors.primary else colors.textPrimary,
-                        )
-                    },
-                    onClick = {
-                        onSelect(code)
-                        expanded = false
-                    },
-                )
-            }
+            content()
         }
     }
 }
 
 @Composable
-private fun SingleValueEditDialog(
+private fun SettingsMenuRow(
+    icon: ImageVector,
+    tint: Color,
     title: String,
-    initialValue: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
+    value: String,
+    showChevron: Boolean = true,
+    onClick: () -> Unit,
 ) {
-    var value by remember { mutableStateOf(initialValue) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, fontSize = 15.sp, fontWeight = FontWeight.Bold) },
-        text = {
-            OutlinedTextField(
-                value = value,
-                onValueChange = { value = it },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                modifier = Modifier.fillMaxWidth(),
+    val colors = CalicoTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(tint.copy(alpha = if (colors.isDark) 0.18f else 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(17.dp),
             )
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(value) },
-                colors = ButtonDefaults.buttonColors(containerColor = CalicoTheme.colors.primary),
-            ) {
-                Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        },
-    )
+        }
+        Text(
+            text = title,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.textPrimary,
+            modifier = Modifier.weight(1f),
+        )
+        if (value.isNotEmpty()) {
+            Text(
+                text = value,
+                style = TabularAmountStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal),
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (showChevron) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = colors.textMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 }
 
 @Composable
-private fun settingsFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = CalicoTheme.colors.primary,
-    unfocusedBorderColor = CalicoTheme.colors.borderHairline,
-    focusedContainerColor = CalicoTheme.colors.canvas,
-    unfocusedContainerColor = CalicoTheme.colors.canvas,
-    focusedTextColor = CalicoTheme.colors.textPrimary,
-    unfocusedTextColor = CalicoTheme.colors.textPrimary,
-)
+private fun MenuDivider() {
+    HorizontalDivider(
+        color = CalicoTheme.colors.borderHairline.copy(alpha = 0.75f),
+        modifier = Modifier.padding(start = 55.dp, end = 14.dp),
+    )
+}
