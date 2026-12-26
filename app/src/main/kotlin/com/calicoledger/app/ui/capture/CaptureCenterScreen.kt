@@ -57,10 +57,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.calicoledger.app.ui.components.CalicoSwitch
+import com.calicoledger.app.ui.components.CaptureChannelStatusCalculator
+import com.calicoledger.app.ui.components.findActivity
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
@@ -78,6 +81,9 @@ fun CaptureCenterScreen(
     onRefreshPermissions: () -> Unit,
     onToggleChannel: (CaptureChannelType, Boolean) -> Unit,
     onRequestChannelSettings: (CaptureChannelType) -> Unit,
+    onOpenAppDetailsSettings: () -> Unit,
+    onSmsPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
+    onDismissSmsDeniedDialog: () -> Unit,
     onSandboxInputChange: (String) -> Unit,
     onFillSandboxSample: () -> Unit,
     onTriggerTestCapture: () -> Unit,
@@ -106,8 +112,23 @@ fun CaptureCenterScreen(
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
-    ) {
-        onRefreshPermissions()
+    ) { granted ->
+        if (granted) {
+            onSmsPermissionResult(true, false)
+        } else {
+            val activity = context.findActivity()
+            val showRationale = activity != null &&
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECEIVE_SMS)
+            onSmsPermissionResult(false, !showRationale)
+        }
+    }
+
+    val triggerChannelGrant: (CaptureChannelType) -> Unit = { type ->
+        if (type == CaptureChannelType.BANK_SMS && !state.isStoreCompliant) {
+            smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+        } else {
+            onRequestChannelSettings(type)
+        }
     }
 
     val csvOpenLauncher = rememberLauncherForActivityResult(
@@ -123,14 +144,16 @@ fun CaptureCenterScreen(
         }
     }
 
-    val activeCount = state.channels.count { it.type in state.enabledChannels }
+    val activeCount = CaptureChannelStatusCalculator.countEffectiveEnabled(
+        channels = state.channels,
+        enabledChannels = state.enabledChannels,
+    )
     val showRestrictedSettingsBanner = !state.isStoreCompliant && state.channels.any {
         (it.type == CaptureChannelType.NOTIFICATION || it.type == CaptureChannelType.ACCESSIBILITY) &&
             it.requiresRestrictedSettingsHint &&
             !it.isPermissionGranted
     }
 
-    // Fixed-viewport Tab 3: two cleanly rounded bounded cards with inner scroll, never clipped at bottom dock.
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -216,7 +239,7 @@ fun CaptureCenterScreen(
             ) {
                 Text("自动盯账通道", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 Text(
-                    text = "已开启 $activeCount/${state.channels.size}",
+                    text = "已生效 $activeCount/${state.channels.size}",
                     fontSize = 11.sp,
                     color = colors.textSecondary,
                 )
@@ -230,29 +253,43 @@ fun CaptureCenterScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 14.dp, vertical = 8.dp),
             ) {
-                // Single consolidated Android 13+ restricted-settings banner (never repeated per row or for SMS).
                 if (showRestrictedSettingsBanner) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(colors.primary.copy(alpha = 0.08f))
-                            .padding(horizontal = 10.dp, vertical = 7.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Shield,
-                            contentDescription = null,
-                            tint = colors.primary,
-                            modifier = Modifier.size(14.dp),
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Shield,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Text(
+                                text = "个人侧载版如遇系统禁止开启，请先在应用信息右上角「⋮ → 允许受限设置」",
+                                fontSize = 10.sp,
+                                lineHeight = 14.sp,
+                                color = colors.primaryAccent,
+                            )
+                        }
                         Text(
-                            text = "个人侧载版如遇系统禁止开启，请先到应用信息右上角「允许受限设置」",
-                            fontSize = 10.sp,
-                            lineHeight = 14.sp,
-                            color = colors.primaryAccent,
+                            text = "打开应用信息（允许受限设置）›",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.primary.copy(alpha = 0.14f))
+                                .clickable(onClick = onOpenAppDetailsSettings)
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
                         )
                     }
                 }
@@ -264,17 +301,21 @@ fun CaptureCenterScreen(
                             modifier = Modifier.padding(vertical = 2.dp),
                         )
                     }
+                    val effectivelyEnabled = CaptureChannelStatusCalculator.isEffectivelyEnabled(
+                        descriptor = descriptor,
+                        enabledChannels = state.enabledChannels,
+                    )
                     ChannelPermissionRow(
                         descriptor = descriptor,
-                        enabled = descriptor.type in state.enabledChannels,
-                        onToggle = { checked -> onToggleChannel(descriptor.type, checked) },
-                        onGrantClick = {
-                            if (descriptor.type == CaptureChannelType.BANK_SMS && !state.isStoreCompliant) {
-                                smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+                        enabled = effectivelyEnabled,
+                        onToggle = { checked ->
+                            if (checked && !descriptor.isPermissionGranted) {
+                                triggerChannelGrant(descriptor.type)
                             } else {
-                                onRequestChannelSettings(descriptor.type)
+                                onToggleChannel(descriptor.type, checked)
                             }
                         },
+                        onGrantClick = { triggerChannelGrant(descriptor.type) },
                     )
                 }
             }
@@ -426,6 +467,39 @@ fun CaptureCenterScreen(
         EmailImportDialog(
             onDismiss = onCloseEmailImport,
             onConfirm = onSubmitEmailSnippet,
+        )
+    }
+
+    if (state.showSmsDeniedDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissSmsDeniedDialog,
+            title = { Text("短信权限尚未开启", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = if (state.smsDeniedPermanently) {
+                        "系统已阻止再次弹窗授权（常见于拒绝后或 OriginOS 侧载拦截）。请前往应用权限管理页手动开启「短信」权限（仅监听实时 RECEIVE_SMS，不读取历史短信）。"
+                    } else {
+                        "未授予银行短信实时接收权限，仍可正常使用手动记账、通知监听和 CSV 导入。如需自动识别银行动账短信，可前往应用权限管理页开启。"
+                    },
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDismissSmsDeniedDialog()
+                        onOpenAppDetailsSettings()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                ) {
+                    Text("前往应用权限页")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismissSmsDeniedDialog) {
+                    Text("暂不开启")
+                }
+            },
         )
     }
 }

@@ -96,6 +96,7 @@ fun SettingsScreen(
     onExportDone: (Int) -> Unit,
     onImportCsvText: (String) -> Unit,
     onJumpToCapture: () -> Unit,
+    onReplayOnboarding: () -> Unit,
     onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -580,6 +581,13 @@ fun SettingsScreen(
                             lineHeight = 15.sp,
                             color = colors.textSecondary,
                         )
+                    }
+                    OutlinedButton(
+                        onClick = onReplayOnboarding,
+                        shape = CircleShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("重新查看新手引导", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

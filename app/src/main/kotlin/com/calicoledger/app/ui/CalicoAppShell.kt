@@ -1,6 +1,5 @@
 package com.calicoledger.app.ui
 
-import android.content.ActivityNotFoundException
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.calicoledger.app.ui.capture.CaptureCenterScreen
 import com.calicoledger.app.ui.capture.CaptureCenterViewModel
+import com.calicoledger.app.ui.components.launchSettingsIntentWithFallback
 import com.calicoledger.app.ui.insights.AiInsightsViewModel
 import com.calicoledger.app.ui.insights.AiNotesScreen
 import com.calicoledger.app.ui.insights.MonthlyReportScreen
@@ -121,14 +121,26 @@ fun CalicoAppShell(
                         onRefreshPermissions = captureCenterViewModel::refreshPermissions,
                         onToggleChannel = captureCenterViewModel::setChannelEnabled,
                         onRequestChannelSettings = { channel ->
-                            captureCenterViewModel.createSettingsIntent(channel)?.let { intent ->
-                                try {
-                                    context.startActivity(intent)
-                                } catch (_: ActivityNotFoundException) {
-                                    // Ignore on emulators/devices lacking that specific settings activity.
-                                }
+                            val launched = launchSettingsIntentWithFallback(
+                                context = context,
+                                primaryIntent = captureCenterViewModel.createSettingsIntent(channel),
+                                fallbackIntent = captureCenterViewModel.createFallbackSettingsIntent(channel),
+                            )
+                            if (!launched) {
+                                captureCenterViewModel.notifySettingsUnavailable()
                             }
                         },
+                        onOpenAppDetailsSettings = {
+                            val launched = launchSettingsIntentWithFallback(
+                                context = context,
+                                primaryIntent = captureCenterViewModel.createAppDetailsSettingsIntent(),
+                            )
+                            if (!launched) {
+                                captureCenterViewModel.notifySettingsUnavailable()
+                            }
+                        },
+                        onSmsPermissionResult = captureCenterViewModel::onSmsPermissionResult,
+                        onDismissSmsDeniedDialog = captureCenterViewModel::dismissSmsDeniedDialog,
                         onSandboxInputChange = captureCenterViewModel::updateSandboxInput,
                         onFillSandboxSample = captureCenterViewModel::fillSandboxSample,
                         onTriggerTestCapture = captureCenterViewModel::triggerTestCapture,
@@ -159,6 +171,7 @@ fun CalicoAppShell(
                         onExportDone = settingsViewModel::notifyExportDone,
                         onImportCsvText = settingsViewModel::importCsvText,
                         onJumpToCapture = { currentTab = CalicoTab.CAPTURE },
+                        onReplayOnboarding = settingsViewModel::replayOnboarding,
                         onDismissStatus = settingsViewModel::clearStatusMessage,
                     )
                 }

@@ -33,6 +33,8 @@ data class CaptureCenterUiState(
     val sandboxRedactionCount: Int = 0,
     val sandboxAppliedRules: Set<RedactionRule> = emptySet(),
     val showEmailImportDialog: Boolean = false,
+    val showSmsDeniedDialog: Boolean = false,
+    val smsDeniedPermanently: Boolean = false,
     val statusMessage: String? = null,
 )
 
@@ -47,6 +49,8 @@ class CaptureCenterViewModel @Inject constructor(
     private val csvImportHelper: CsvImportHelper,
 ) : ViewModel() {
 
+    private var previousGrants: Map<CaptureChannelType, Boolean> = emptyMap()
+
     private val _uiState = MutableStateFlow(
         CaptureCenterUiState(
             isStoreCompliant = capabilitiesProvider.isStoreCompliant,
@@ -56,6 +60,9 @@ class CaptureCenterViewModel @Inject constructor(
     val uiState: StateFlow<CaptureCenterUiState> = _uiState.asStateFlow()
 
     init {
+        val initial = capabilitiesProvider.getChannelDescriptors().filter { it.isAvailableInFlavor }
+        previousGrants = initial.associate { it.type to it.isPermissionGranted }
+
         viewModelScope.launch {
             preferencesRepository.preferences.collect { prefs ->
                 _uiState.update { it.copy(enabledChannels = prefs.enabledChannels) }
@@ -66,20 +73,74 @@ class CaptureCenterViewModel @Inject constructor(
                 _uiState.update { it.copy(recentLogs = logs) }
             }
         }
-        refreshPermissions()
     }
 
     fun refreshPermissions() {
         val available = capabilitiesProvider.getChannelDescriptors().filter { it.isAvailableInFlavor }
-        _uiState.update {
-            it.copy(
-                isStoreCompliant = capabilitiesProvider.isStoreCompliant,
-                channels = available,
-            )
+        val newlyGranted = available.filter { descriptor ->
+            descriptor.isPermissionGranted &&
+                previousGrants[descriptor.type] == false &&
+                descriptor.type in SENSITIVE_CHANNELS
+        }
+        previousGrants = available.associate { it.type to it.isPermissionGranted }
+
+        if (newlyGranted.isNotEmpty()) {
+            viewModelScope.launch {
+                newlyGranted.forEach { descriptor ->
+                    preferencesRepository.setChannelEnabled(descriptor.type, true)
+                }
+            }
+            val names = newlyGranted.joinToString("、") { it.displayNameZh }
+            _uiState.update {
+                it.copy(
+                    isStoreCompliant = capabilitiesProvider.isStoreCompliant,
+                    channels = available,
+                    statusMessage = "${names}已开启，小三花开始值班啦！",
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    isStoreCompliant = capabilitiesProvider.isStoreCompliant,
+                    channels = available,
+                )
+            }
         }
     }
 
+    fun onSmsPermissionResult(granted: Boolean, permanentlyDenied: Boolean) {
+        if (granted) {
+            viewModelScope.launch {
+                preferencesRepository.setChannelEnabled(CaptureChannelType.BANK_SMS, true)
+            }
+            val available = capabilitiesProvider.getChannelDescriptors().filter { it.isAvailableInFlavor }
+            previousGrants = available.associate { it.type to it.isPermissionGranted }
+            _uiState.update {
+                it.copy(
+                    channels = available,
+                    showSmsDeniedDialog = false,
+                    statusMessage = "银行动账短信已开启，小三花开始值班啦！",
+                )
+            }
+        } else {
+            refreshPermissions()
+            _uiState.update {
+                it.copy(
+                    showSmsDeniedDialog = true,
+                    smsDeniedPermanently = permanentlyDenied,
+                )
+            }
+        }
+    }
+
+    fun dismissSmsDeniedDialog() {
+        _uiState.update { it.copy(showSmsDeniedDialog = false) }
+    }
+
     fun setChannelEnabled(channel: CaptureChannelType, enabled: Boolean) {
+        if (enabled && !capabilitiesProvider.isChannelGranted(channel)) {
+            return
+        }
         viewModelScope.launch {
             preferencesRepository.setChannelEnabled(channel, enabled)
         }
@@ -87,6 +148,16 @@ class CaptureCenterViewModel @Inject constructor(
 
     fun createSettingsIntent(channel: CaptureChannelType): Intent? =
         capabilitiesProvider.createPermissionSettingsIntent(channel)
+
+    fun createFallbackSettingsIntent(channel: CaptureChannelType): Intent? =
+        capabilitiesProvider.createFallbackPermissionSettingsIntent(channel)
+
+    fun createAppDetailsSettingsIntent(): Intent =
+        capabilitiesProvider.createAppDetailsSettingsIntent()
+
+    fun notifySettingsUnavailable() {
+        _uiState.update { it.copy(statusMessage = "当前系统未提供对应设置页，请前往系统设置手动开启") }
+    }
 
     fun updateSandboxInput(text: String) {
         val sanitized = sanitizer.sanitize(text)
@@ -176,5 +247,13 @@ class CaptureCenterViewModel @Inject constructor(
             ledgerRepository.clearCaptureLogs()
             _uiState.update { it.copy(statusMessage = "已清空捕获日志") }
         }
+    }
+
+    companion object {
+        private val SENSITIVE_CHANNELS = setOf(
+            CaptureChannelType.NOTIFICATION,
+            CaptureChannelType.ACCESSIBILITY,
+            CaptureChannelType.BANK_SMS,
+        )
     }
 }

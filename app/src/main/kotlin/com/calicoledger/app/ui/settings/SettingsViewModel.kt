@@ -293,6 +293,12 @@ class SettingsViewModel @Inject constructor(
         _uiState.update { it.copy(statusMessage = null) }
     }
 
+    fun replayOnboarding() {
+        viewModelScope.launch {
+            preferencesRepository.setOnboardingCompleted(false)
+        }
+    }
+
     private fun saveAiConfigInternal(enabled: Boolean) {
         viewModelScope.launch {
             val state = _uiState.value

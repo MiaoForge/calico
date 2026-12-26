@@ -27,4 +27,8 @@ interface CaptureCapabilitiesProvider {
     fun isChannelGranted(type: CaptureChannelType): Boolean
 
     fun createPermissionSettingsIntent(type: CaptureChannelType): Intent?
+
+    fun createFallbackPermissionSettingsIntent(type: CaptureChannelType): Intent? = null
+
+    fun createAppDetailsSettingsIntent(): Intent
 }

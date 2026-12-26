@@ -40,15 +40,14 @@ data class UserPreferences(
         enabled = false,
     ),
     val enabledChannels: Set<CaptureChannelType> = DEFAULT_ENABLED_CHANNELS,
+    val hasCompletedOnboarding: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_MONTHLY_BUDGET_MINOR: Long = 800_000L
         const val DEFAULT_AI_BASE_URL: String = "http://127.0.0.1:8184"
         const val DEFAULT_AI_MODEL: String = "qwen4-35b-a3b-gsq-rco-iq3_xxs"
+        // Never enable privileged or system-permission channels by default on fresh installs.
         val DEFAULT_ENABLED_CHANNELS: Set<CaptureChannelType> = setOf(
-            CaptureChannelType.NOTIFICATION,
-            CaptureChannelType.ACCESSIBILITY,
-            CaptureChannelType.BANK_SMS,
             CaptureChannelType.EMAIL_BILL,
             CaptureChannelType.CSV_IMPORT,
         )
@@ -77,6 +76,8 @@ class UserPreferencesRepository @Inject constructor(
                 .toSet()
         }
 
+        val hasCompletedOnboarding = prefs[KEY_HAS_COMPLETED_ONBOARDING] ?: false
+
         UserPreferences(
             primaryCurrency = primary,
             secondaryCurrency = secondary,
@@ -88,6 +89,7 @@ class UserPreferencesRepository @Inject constructor(
                 enabled = aiEnabled,
             ),
             enabledChannels = enabledChannels,
+            hasCompletedOnboarding = hasCompletedOnboarding,
         )
     }
 
@@ -126,6 +128,10 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.userPrefsDataStore.edit { it[KEY_HAS_COMPLETED_ONBOARDING] = completed }
+    }
+
     companion object {
         private val KEY_PRIMARY_CURRENCY = stringPreferencesKey("primary_currency")
         private val KEY_SECONDARY_CURRENCY = stringPreferencesKey("secondary_currency")
@@ -135,5 +141,6 @@ class UserPreferencesRepository @Inject constructor(
         private val KEY_AI_MODEL = stringPreferencesKey("ai_model")
         private val KEY_AI_ENABLED = booleanPreferencesKey("ai_enabled")
         private val KEY_ENABLED_CHANNELS = stringSetPreferencesKey("enabled_channels")
+        private val KEY_HAS_COMPLETED_ONBOARDING = booleanPreferencesKey("has_completed_onboarding")
     }
 }

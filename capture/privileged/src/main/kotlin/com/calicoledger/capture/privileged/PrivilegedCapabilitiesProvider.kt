@@ -55,11 +55,19 @@ class PrivilegedCapabilitiesProvider @Inject constructor(
 
     override fun createPermissionSettingsIntent(type: CaptureChannelType): Intent? = when (type) {
         CaptureChannelType.ACCESSIBILITY -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        CaptureChannelType.BANK_SMS -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-            data = android.net.Uri.fromParts("package", context.packageName, null)
-        }
+        CaptureChannelType.BANK_SMS -> createAppDetailsSettingsIntent()
         else -> baseProvider.createPermissionSettingsIntent(type)
     }
+
+    override fun createFallbackPermissionSettingsIntent(type: CaptureChannelType): Intent? = when (type) {
+        CaptureChannelType.ACCESSIBILITY,
+        CaptureChannelType.BANK_SMS,
+        -> createAppDetailsSettingsIntent()
+        else -> baseProvider.createFallbackPermissionSettingsIntent(type)
+    }
+
+    override fun createAppDetailsSettingsIntent(): Intent =
+        baseProvider.createAppDetailsSettingsIntent()
 
     fun isReceiveSmsGranted(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECEIVE_SMS) ==
