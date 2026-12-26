@@ -6,12 +6,14 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.calicoledger.app.BuildConfig
+import com.calicoledger.capture.base.CaptureDiagRecorder
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -25,6 +27,7 @@ import javax.inject.Singleton
 @Singleton
 class GitHubAppUpdateManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    private val diagRecorder: CaptureDiagRecorder,
 ) : AppUpdateManager {
 
     override val isSelfUpdateSupported: Boolean = true
@@ -48,14 +51,17 @@ class GitHubAppUpdateManager @Inject constructor(
                 httpClient.newCall(request).execute().use { response ->
                     when {
                         response.code == 404 -> {
+                            diagRecorder.record("update check rc=$includePrerelease result=HTTP_404")
                             return@withContext UpdateCheckResult.Error("暂未找到发布记录，请稍后再试")
                         }
 
                         response.code == 403 -> {
+                            diagRecorder.record("update check rc=$includePrerelease result=HTTP_403")
                             return@withContext UpdateCheckResult.Error("访问频率受限，请稍后再试")
                         }
 
                         !response.isSuccessful -> {
+                            diagRecorder.record("update check rc=$includePrerelease result=HTTP_${response.code}")
                             return@withContext UpdateCheckResult.Error("检查更新失败，请稍后重试")
                         }
                     }
@@ -68,14 +74,24 @@ class GitHubAppUpdateManager @Inject constructor(
                         includePrerelease = includePrerelease,
                     )
                     if (candidate != null) {
+                        diagRecorder.record("update check rc=$includePrerelease result=AVAILABLE tag=${candidate.tagName}")
                         UpdateCheckResult.Available(candidate)
                     } else {
+                        diagRecorder.record("update check rc=$includePrerelease result=UP_TO_DATE")
                         UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME)
                     }
                 }
             } catch (_: IOException) {
+                diagRecorder.record("update check rc=$includePrerelease result=IO_ERROR")
                 UpdateCheckResult.Error("网络连接失败，请检查网络后重试")
+            } catch (_: SerializationException) {
+                diagRecorder.record("update check rc=$includePrerelease result=PARSE_ERROR")
+                UpdateCheckResult.Error("检查更新失败，请稍后重试")
+            } catch (_: IllegalArgumentException) {
+                diagRecorder.record("update check rc=$includePrerelease result=PARSE_ERROR")
+                UpdateCheckResult.Error("检查更新失败，请稍后重试")
             } catch (_: Exception) {
+                diagRecorder.record("update check rc=$includePrerelease result=PARSE_ERROR")
                 UpdateCheckResult.Error("检查更新失败，请稍后重试")
             }
         }

@@ -44,6 +44,7 @@ data class UserPreferences(
     val captureBannerAlertEnabled: Boolean = true,
     val floatingConfirmEnabled: Boolean = true,
     val includeRcUpdates: Boolean = false,
+    val diagLoggingEnabled: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_MONTHLY_BUDGET_MINOR: Long = 800_000L
@@ -83,6 +84,7 @@ class UserPreferencesRepository @Inject constructor(
         val captureBannerAlertEnabled = prefs[KEY_CAPTURE_BANNER_ALERT_ENABLED] ?: true
         val floatingConfirmEnabled = prefs[KEY_FLOATING_CONFIRM_ENABLED] ?: true
         val includeRcUpdates = prefs[KEY_INCLUDE_RC_UPDATES] ?: false
+        val diagLoggingEnabled = prefs[KEY_DIAG_LOGGING_ENABLED] ?: true
 
         UserPreferences(
             primaryCurrency = primary,
@@ -99,6 +101,7 @@ class UserPreferencesRepository @Inject constructor(
             captureBannerAlertEnabled = captureBannerAlertEnabled,
             floatingConfirmEnabled = floatingConfirmEnabled,
             includeRcUpdates = includeRcUpdates,
+            diagLoggingEnabled = diagLoggingEnabled,
         )
     }
 
@@ -153,6 +156,10 @@ class UserPreferencesRepository @Inject constructor(
         context.userPrefsDataStore.edit { it[KEY_INCLUDE_RC_UPDATES] = enabled }
     }
 
+    suspend fun setDiagLoggingEnabled(enabled: Boolean) {
+        context.userPrefsDataStore.edit { it[KEY_DIAG_LOGGING_ENABLED] = enabled }
+    }
+
     companion object {
         private val KEY_PRIMARY_CURRENCY = stringPreferencesKey("primary_currency")
         private val KEY_SECONDARY_CURRENCY = stringPreferencesKey("secondary_currency")
@@ -166,5 +173,6 @@ class UserPreferencesRepository @Inject constructor(
         private val KEY_CAPTURE_BANNER_ALERT_ENABLED = booleanPreferencesKey("capture_banner_alert_enabled")
         private val KEY_FLOATING_CONFIRM_ENABLED = booleanPreferencesKey("floating_confirm_enabled")
         private val KEY_INCLUDE_RC_UPDATES = booleanPreferencesKey("include_rc_updates")
+        private val KEY_DIAG_LOGGING_ENABLED = booleanPreferencesKey("diag_logging_enabled")
     }
 }

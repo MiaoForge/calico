@@ -141,7 +141,8 @@ fun CalicoAppShell(
                         onCloseEmailImport = captureCenterViewModel::closeEmailImportDialog,
                         onSubmitEmailSnippet = captureCenterViewModel::importEmailSnippet,
                         onImportScreenshotUris = captureCenterViewModel::importScreenshotUris,
-                        onImportCsvText = captureCenterViewModel::importCsvText,
+                        onImportBillBytes = captureCenterViewModel::importBillBytes,
+                        onImportFailed = captureCenterViewModel::notifyImportFailed,
                         onClearLogs = captureCenterViewModel::clearLogs,
                         onDismissStatus = captureCenterViewModel::clearStatusMessage,
                     )
@@ -230,9 +231,16 @@ fun CalicoAppShell(
                                 )
                             }
                         },
+                        onRefreshDiagLogs = settingsViewModel::refreshDiagLogs,
+                        onToggleDiagLogging = settingsViewModel::setDiagLoggingEnabled,
+                        onClearDiagLogs = settingsViewModel::clearDiagLogs,
+                        onBuildDiagLogExport = settingsViewModel::buildDiagLogExport,
+                        onDiagLogExported = settingsViewModel::notifyDiagLogExported,
                         onBuildExportCsv = settingsViewModel::buildExportCsv,
                         onExportDone = settingsViewModel::notifyExportDone,
-                        onImportCsvText = settingsViewModel::importCsvText,
+                        onExportFailed = settingsViewModel::notifyExportFailed,
+                        onImportBillBytes = settingsViewModel::importBillBytes,
+                        onImportFailed = settingsViewModel::notifyImportFailed,
                         onReplayOnboarding = settingsViewModel::replayOnboarding,
                         onDebugSimulateCapture = { ledgerViewModel.simulateNextCapture() },
                         onDebugSimulateDedup = { ledgerViewModel.simulateCapture(SimulationScenario.CROSS_CHANNEL_DEDUP) },

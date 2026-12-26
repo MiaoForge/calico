@@ -78,14 +78,19 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
             entryPoint?.pendingCheckoutDraftStore()?.recordDraft(checkoutDraft)
         }
 
-        // Privacy-safe structured diagnostics at INFO level + debug ring buffer for OEM ROMs.
-        // Never log raw screen text, merchant names, amounts, or chat content.
+        // Privacy-safe structured diagnostics at INFO level + rolling file log for OEM ROMs.
+        // Throttle identical bursts (e.g. EMPTY_NODES) so the 2,000-line buffer stays useful.
         val diagLine = "a11y pkg=$pkgName evt=${currentEvent.eventType} activePkg=${activeRoot?.packageName} " +
             "winCount=${interactiveWindows?.size ?: -1} nodes=${diagnostic.rawNodeCount} " +
             "reason=${diagnostic.reason} pay=${diagnostic.hasPaymentMarker} " +
             "checkout=${diagnostic.hasCheckoutMarker} amt=${diagnostic.hasAmountMarker} " +
             "hasDraft=${checkoutDraft != null}"
-        recordDiag(diagLine, entryPoint)
+        val recorder = entryPoint?.captureDiagRecorder()
+        if (recorder != null) {
+            recorder.recordThrottled(diagLine, dedupeWindowMs = 3_000L)
+        } else {
+            runCatching { Log.i(LOG_TAG, diagLine) }
+        }
     }
 
     override fun onInterrupt() {

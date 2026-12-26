@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -454,6 +457,164 @@ internal fun SingleValueEditDialog(
             }
         },
     )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DiagLogBottomSheet(
+    state: SettingsUiState,
+    onRefreshDiagLogs: () -> Unit,
+    onToggleDiagLogging: (Boolean) -> Unit,
+    onClearDiagLogs: () -> Unit,
+    onExportDiagLogs: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = CalicoTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    LaunchedEffect(Unit) {
+        onRefreshDiagLogs()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("诊断日志", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = colors.textMuted)
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.primary.copy(alpha = 0.08f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(16.dp).padding(top = 1.dp),
+                )
+                Text(
+                    text = "仅记录运行状态、通道命中与错误码，绝不记录金额、商户、卡号或短信原文。",
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
+                    color = colors.textSecondary,
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.canvas)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "开启本地诊断日志",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "已记录 ${state.diagLogCount} 条，最多保留 2000 条",
+                        style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
+                        color = colors.textMuted,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                CalicoSwitch(
+                    checked = state.diagLoggingEnabled,
+                    onCheckedChange = onToggleDiagLogging,
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 120.dp, max = 240.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF1E1B18))
+                    .padding(12.dp),
+            ) {
+                if (state.diagLogPreviewLines.isEmpty()) {
+                    Text(
+                        text = "暂无诊断记录",
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF9C8F84),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    Text(
+                        text = state.diagLogPreviewLines.joinToString("\n"),
+                        fontSize = 10.sp,
+                        lineHeight = 14.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = Color(0xFFE7DFD7),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Button(
+                    onClick = onClearDiagLogs,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.surfaceMuted,
+                        contentColor = colors.textSecondary,
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp),
+                ) {
+                    Text("清空日志", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                Button(
+                    onClick = onExportDiagLogs,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = Color.White,
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .weight(1.25f)
+                        .height(44.dp),
+                ) {
+                    Text("导出日志文件", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
 }
 
 @Composable

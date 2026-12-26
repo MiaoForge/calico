@@ -3,11 +3,13 @@ package com.calicoledger.app.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.calicoledger.app.BuildConfig
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
 import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.app.data.CsvImportHelper
@@ -21,6 +23,7 @@ import com.calicoledger.app.data.UserPreferences
 import com.calicoledger.app.data.UserPreferencesRepository
 import com.calicoledger.app.work.FxRateSyncWorker
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
+import com.calicoledger.capture.base.CaptureDiagRecorder
 import com.calicoledger.core.ai.AiConnectionTestResult
 import com.calicoledger.core.ai.AiEndpointConfig
 import com.calicoledger.core.ai.OpenAiClientFactory
@@ -70,6 +73,9 @@ data class SettingsUiState(
     val updateCandidate: UpdateCandidate? = null,
     val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle,
     val canInstallUnknownApps: Boolean = false,
+    val diagLoggingEnabled: Boolean = true,
+    val diagLogCount: Int = 0,
+    val diagLogPreviewLines: List<String> = emptyList(),
 )
 
 @HiltViewModel
@@ -85,6 +91,7 @@ class SettingsViewModel @Inject constructor(
     private val alertNotificationManager: CaptureAlertNotificationManager,
     private val floatingConfirmPresenter: FloatingConfirmPresenter,
     private val appUpdateManager: AppUpdateManager,
+    private val diagRecorder: CaptureDiagRecorder,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -95,6 +102,7 @@ class SettingsViewModel @Inject constructor(
             isFloatingOverlayGranted = floatingConfirmPresenter.canDrawOverlay(),
             isSelfUpdateSupported = appUpdateManager.isSelfUpdateSupported,
             canInstallUnknownApps = appUpdateManager.canRequestPackageInstalls(),
+            diagLoggingEnabled = diagRecorder.isEnabled(),
         ),
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -118,6 +126,7 @@ class SettingsViewModel @Inject constructor(
                         captureBannerAlertEnabled = prefs.captureBannerAlertEnabled,
                         floatingConfirmEnabled = prefs.floatingConfirmEnabled,
                         includeRcUpdates = prefs.includeRcUpdates,
+                        diagLoggingEnabled = prefs.diagLoggingEnabled,
                     )
                 }
             }
@@ -305,12 +314,28 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun notifyExportDone(count: Int) {
-        _uiState.update { it.copy(statusMessage = "已导出标准双币 CSV 共 $count 笔（含完整 5 个币种列）") }
+        _uiState.update {
+            it.copy(
+                statusMessage = if (count > 0) {
+                    "已导出双币账单 CSV（共 $count 笔）"
+                } else {
+                    "当前暂无账单，已导出空表头 CSV"
+                },
+            )
+        }
     }
 
-    fun importCsvText(rawCsv: String) {
+    fun notifyExportFailed() {
+        _uiState.update { it.copy(statusMessage = "导出失败，请重试") }
+    }
+
+    fun notifyImportFailed() {
+        _uiState.update { it.copy(statusMessage = "读取账单文件失败，请重试") }
+    }
+
+    fun importBillBytes(bytes: ByteArray) {
         viewModelScope.launch {
-            val summary = csvImportHelper.importCsvContent(rawCsv)
+            val summary = csvImportHelper.importBillBytes(bytes)
             _uiState.update {
                 it.copy(
                     statusMessage = if (summary.importedCount > 0) {
@@ -321,6 +346,10 @@ class SettingsViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun importCsvText(rawCsv: String) {
+        importBillBytes(rawCsv.toByteArray(Charsets.UTF_8))
     }
 
     fun clearStatusMessage() {
@@ -455,6 +484,58 @@ class SettingsViewModel @Inject constructor(
 
     fun createUnknownSourcesSettingsIntent(): Intent? =
         appUpdateManager.createUnknownSourcesSettingsIntent()
+
+    fun refreshDiagLogs() {
+        val count = diagRecorder.getLineCount()
+        val preview = diagRecorder.readRecentLines(limit = DIAG_PREVIEW_LIMIT)
+        _uiState.update {
+            it.copy(
+                diagLogCount = count,
+                diagLogPreviewLines = preview,
+            )
+        }
+    }
+
+    fun setDiagLoggingEnabled(enabled: Boolean) {
+        diagRecorder.setEnabled(enabled)
+        _uiState.update { it.copy(diagLoggingEnabled = enabled) }
+        viewModelScope.launch {
+            preferencesRepository.setDiagLoggingEnabled(enabled)
+        }
+    }
+
+    fun clearDiagLogs() {
+        diagRecorder.clear()
+        _uiState.update {
+            it.copy(
+                diagLogCount = 0,
+                diagLogPreviewLines = emptyList(),
+                statusMessage = "已清空诊断日志",
+            )
+        }
+    }
+
+    fun buildDiagLogExport(): Pair<String, Int> {
+        val flavor = if (BuildConfig.IS_STORE_COMPLIANT) "storeCompliant" else "personalFull"
+        val headerLines = listOf(
+            "app=CalicoLedger",
+            "version=${BuildConfig.VERSION_NAME}",
+            "versionCode=${BuildConfig.VERSION_CODE}",
+            "flavor=$flavor",
+            "androidApi=${Build.VERSION.SDK_INT}",
+            "device=${Build.MANUFACTURER} ${Build.MODEL}",
+        )
+        val count = diagRecorder.getLineCount()
+        return diagRecorder.buildExportText(headerLines) to count
+    }
+
+    fun notifyDiagLogExported(lineCount: Int) {
+        _uiState.update { it.copy(statusMessage = "已导出诊断日志共 $lineCount 条") }
+    }
+
+    private companion object {
+        const val DIAG_PREVIEW_LIMIT = 40
+    }
 
     private fun saveAiConfigInternal(enabled: Boolean) {
         viewModelScope.launch {

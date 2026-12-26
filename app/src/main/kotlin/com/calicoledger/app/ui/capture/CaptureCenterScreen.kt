@@ -41,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,9 @@ import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.database.entity.CaptureLogEntity
 import com.calicoledger.core.database.entity.CaptureLogStatus
 import com.calicoledger.core.model.Transaction
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CaptureCenterScreen(
@@ -78,13 +82,15 @@ fun CaptureCenterScreen(
     onCloseEmailImport: () -> Unit,
     onSubmitEmailSnippet: (subject: String, body: String) -> Unit,
     onImportScreenshotUris: (List<Uri>) -> Unit,
-    onImportCsvText: (String) -> Unit,
+    onImportBillBytes: (ByteArray) -> Unit,
+    onImportFailed: () -> Unit,
     onClearLogs: () -> Unit,
     onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CalicoTheme.colors
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(lifecycleOwner) {
@@ -98,15 +104,21 @@ fun CaptureCenterScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val csvOpenLauncher = rememberLauncherForActivityResult(
+    val billOpenLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            if (content != null) {
-                onImportCsvText(content)
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }.getOrNull()
+                }
+                if (bytes != null) {
+                    onImportBillBytes(bytes)
+                } else {
+                    onImportFailed()
+                }
             }
         }
     }
@@ -190,9 +202,9 @@ fun CaptureCenterScreen(
             )
             QuickActionChip("邮件账单", Icons.Rounded.Email, onOpenEmailImport, Modifier.weight(1f))
             QuickActionChip(
-                "账单 CSV",
+                "导入账单",
                 Icons.Rounded.UploadFile,
-                { csvOpenLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
+                { billOpenLauncher.launch(arrayOf("*/*")) },
                 Modifier.weight(1f),
             )
         }

@@ -10,6 +10,7 @@ import com.calicoledger.app.alert.CaptureAlertRouter
 import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.app.capture.MlKitScreenshotOcrEngine
 import com.calicoledger.capture.base.CaptureChannelType
+import com.calicoledger.capture.base.CaptureDiagRecorder
 import com.calicoledger.capture.base.CaptureEventBus
 import com.calicoledger.core.ai.LedgerAiParser
 import com.calicoledger.core.database.entity.CaptureLogEntity
@@ -76,6 +77,7 @@ class CaptureIngestionManager @Inject constructor(
     private val alertNotificationManager: CaptureAlertNotificationManager,
     private val floatingConfirmPresenter: FloatingConfirmPresenter,
     private val screenshotOcrEngine: MlKitScreenshotOcrEngine,
+    private val diagRecorder: CaptureDiagRecorder,
 ) {
     private var collectorJob: Job? = null
     private var actionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -297,9 +299,11 @@ class CaptureIngestionManager @Inject constructor(
     ): PendingCapturePreview? {
         val prefs = preferencesRepository.current()
         if (respectChannelToggle && !isChannelEnabledFor(event.source, prefs.enabledChannels)) {
+            diagRecorder.record("pipeline skip source=${event.source.name} reason=CHANNEL_DISABLED")
             return null
         }
 
+        val startMs = System.currentTimeMillis()
         val rates = ledgerRepository.getCurrencyRates()
         val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
         val recentCandidates = ledgerRepository.getRecentTransactions(
@@ -318,6 +322,11 @@ class CaptureIngestionManager @Inject constructor(
 
         return when (val result = pipeline.process(event, recentCandidates)) {
             is CapturePipelineResult.Ignored -> {
+                val elapsedMs = System.currentTimeMillis() - startMs
+                diagRecorder.record(
+                    "pipeline source=${event.source.name} result=IGNORED " +
+                        "redactions=${result.sanitizedText.redactionCount} ms=$elapsedMs",
+                )
                 ledgerRepository.recordCaptureLog(
                     CaptureLogEntity(
                         id = "log-${UUID.randomUUID()}",
@@ -336,6 +345,11 @@ class CaptureIngestionManager @Inject constructor(
                     is DeduplicationResult.Unique -> Triple(dedup.transaction, CaptureLogStatus.CAPTURED, false)
                     is DeduplicationResult.Merged -> Triple(dedup.mergedTransaction, CaptureLogStatus.MERGED, true)
                 }
+                val elapsedMs = System.currentTimeMillis() - startMs
+                diagRecorder.record(
+                    "pipeline source=${event.source.name} result=${status.name} " +
+                        "fallback=${result.usedFallbackParser} redactions=${result.sanitizedText.redactionCount} ms=$elapsedMs",
+                )
 
                 ledgerRepository.saveTransactionWithLog(
                     transaction = targetTxn,
@@ -375,11 +389,12 @@ class CaptureIngestionManager @Inject constructor(
             bannerEnabled = prefs.captureBannerAlertEnabled,
         )
 
+        var shown = false
         when (route) {
             BackgroundCaptureAlertRoute.NONE -> Unit
 
             BackgroundCaptureAlertRoute.FLOATING_OVERLAY -> {
-                val shown = floatingConfirmPresenter.show(
+                shown = floatingConfirmPresenter.show(
                     preview = preview,
                     onConfirm = { txnId, category ->
                         actionScope.launch { confirmFromBackground(txnId, category) }
@@ -397,14 +412,15 @@ class CaptureIngestionManager @Inject constructor(
                     },
                 )
                 if (!shown && prefs.captureBannerAlertEnabled) {
-                    alertNotificationManager.showPendingCapture(preview)
+                    shown = alertNotificationManager.showPendingCapture(preview)
                 }
             }
 
             BackgroundCaptureAlertRoute.HEADS_UP_NOTIFICATION -> {
-                alertNotificationManager.showPendingCapture(preview)
+                shown = alertNotificationManager.showPendingCapture(preview)
             }
         }
+        diagRecorder.record("alert route=${route.name} fg=${appForegroundTracker.isForeground} shown=$shown")
     }
 
     private fun launchMainActivityForPending(transactionId: String) {

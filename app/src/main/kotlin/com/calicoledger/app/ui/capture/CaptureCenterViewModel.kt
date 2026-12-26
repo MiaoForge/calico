@@ -295,9 +295,9 @@ class CaptureCenterViewModel @Inject constructor(
         }
     }
 
-    fun importCsvText(rawCsv: String) {
+    fun importBillBytes(bytes: ByteArray) {
         viewModelScope.launch {
-            val summary = csvImportHelper.importCsvContent(rawCsv)
+            val summary = csvImportHelper.importBillBytes(bytes)
             _uiState.update {
                 it.copy(
                     statusMessage = if (summary.importedCount > 0) {
@@ -308,6 +308,14 @@ class CaptureCenterViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    fun notifyImportFailed() {
+        _uiState.update { it.copy(statusMessage = "读取账单文件失败，请重试") }
+    }
+
+    fun importCsvText(rawCsv: String) {
+        importBillBytes(rawCsv.toByteArray(Charsets.UTF_8))
     }
 
     fun clearStatusMessage() {

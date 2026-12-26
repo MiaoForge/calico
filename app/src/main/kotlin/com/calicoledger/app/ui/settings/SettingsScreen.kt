@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CurrencyExchange
@@ -69,7 +70,11 @@ import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.model.CurrencyCode
 import com.calicoledger.core.model.CurrencyRate
 import com.calicoledger.core.model.MoneyAmount
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+import java.time.LocalDate
 
 @Composable
 fun SettingsScreen(
@@ -109,9 +114,16 @@ fun SettingsScreen(
     onDownloadUpdate: () -> Unit,
     onInstallUpdate: () -> Unit,
     onOpenUnknownSourcesSettings: () -> Unit,
+    onRefreshDiagLogs: () -> Unit,
+    onToggleDiagLogging: (Boolean) -> Unit,
+    onClearDiagLogs: () -> Unit,
+    onBuildDiagLogExport: () -> Pair<String, Int>,
+    onDiagLogExported: (Int) -> Unit,
     onBuildExportCsv: suspend () -> Pair<String, Int>,
     onExportDone: (Int) -> Unit,
-    onImportCsvText: (String) -> Unit,
+    onExportFailed: () -> Unit,
+    onImportBillBytes: (ByteArray) -> Unit,
+    onImportFailed: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onDebugSimulateCapture: () -> Unit,
     onDebugSimulateDedup: () -> Unit,
@@ -134,6 +146,7 @@ fun SettingsScreen(
     var showAlertSheet by remember { mutableStateOf(false) }
     var showPermissionsSheet by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
+    var showDiagLogSheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showDebugDialog by remember { mutableStateOf(false) }
 
@@ -150,26 +163,61 @@ fun SettingsScreen(
             scope.launch {
                 val (csvContent, count) = onBuildExportCsv()
                 runCatching {
-                    context.contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
-                        it.write("\uFEFF")
-                        it.write(csvContent)
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IOException("Output stream unavailable")
+                        stream.bufferedWriter(Charsets.UTF_8).use {
+                            it.write("\uFEFF")
+                            it.write(csvContent)
+                        }
                     }
                 }.onSuccess {
                     onExportDone(count)
+                }.onFailure {
+                    onExportFailed()
                 }
             }
         }
     }
 
-    val importCsvLauncher = rememberLauncherForActivityResult(
+    val importBillLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            val content = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
-            }.getOrNull()
-            if (content != null) {
-                onImportCsvText(content)
+            scope.launch {
+                val bytes = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    }.getOrNull()
+                }
+                if (bytes != null) {
+                    onImportBillBytes(bytes)
+                } else {
+                    onImportFailed()
+                }
+            }
+        }
+    }
+
+    val exportDiagLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val (text, count) = onBuildDiagLogExport()
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openOutputStream(uri, "wt")
+                            ?: throw IOException("Output stream unavailable")
+                        stream.bufferedWriter(Charsets.UTF_8).use {
+                            it.write(text)
+                        }
+                    }
+                }.onSuccess {
+                    onDiagLogExported(count)
+                }.onFailure {
+                    onExportFailed()
+                }
             }
         }
     }
@@ -352,9 +400,9 @@ fun SettingsScreen(
                 SettingsMenuRow(
                     icon = Icons.Rounded.UploadFile,
                     tint = Color(0xFF3B82F6),
-                    title = "导入账单 (CSV)",
+                    title = "导入账单 (CSV / XLSX)",
                     value = "",
-                    onClick = { importCsvLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
+                    onClick = { importBillLauncher.launch(arrayOf("*/*")) },
                 )
             }
 
@@ -375,6 +423,14 @@ fun SettingsScreen(
                     value = if (state.updateCandidate != null) "发现新版本" else "v${BuildConfig.VERSION_NAME}",
                     valueColor = if (state.updateCandidate != null) colors.primary else null,
                     onClick = { showUpdateSheet = true },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.BugReport,
+                    tint = Color(0xFF0EA5E9),
+                    title = "诊断日志",
+                    value = if (state.diagLoggingEnabled) "已开启" else "已关闭",
+                    onClick = { showDiagLogSheet = true },
                 )
                 MenuDivider()
                 SettingsMenuRow(
@@ -516,6 +572,19 @@ fun SettingsScreen(
             onInstallUpdate = onInstallUpdate,
             onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
             onClose = { showUpdateSheet = false },
+        )
+    }
+
+    if (showDiagLogSheet) {
+        DiagLogBottomSheet(
+            state = state,
+            onRefreshDiagLogs = onRefreshDiagLogs,
+            onToggleDiagLogging = onToggleDiagLogging,
+            onClearDiagLogs = onClearDiagLogs,
+            onExportDiagLogs = {
+                exportDiagLauncher.launch("calico-diag-${LocalDate.now()}.log")
+            },
+            onClose = { showDiagLogSheet = false },
         )
     }
 
