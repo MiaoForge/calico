@@ -24,6 +24,8 @@ enum class LedgerFilter(val labelZh: String) {
 }
 
 data class LedgerUiState(
+    val selectedMonth: YearMonth = YearMonth.now(),
+    val canGoNextMonth: Boolean = false,
     val monthLabel: String = "本月",
     val primaryCurrency: CurrencyCode = CurrencyCode.CNY,
     val secondaryCurrency: CurrencyCode = CurrencyCode.HKD,
@@ -35,6 +37,9 @@ data class LedgerUiState(
     val budgetProgress: Float = 0f,
     val dailyAvgMinor: Long = 0L,
     val selectedFilter: LedgerFilter = LedgerFilter.ALL,
+    val searchQuery: String = "",
+    val isSearchOpen: Boolean = false,
+    val searchAllMonths: Boolean = false,
     val filteredTransactions: List<Transaction> = emptyList(),
     val filteredExpenseTotalMinor: Long = 0L,
     val pendingTransactions: List<Transaction> = emptyList(),
@@ -64,15 +69,94 @@ object LedgerSummaryCalculator {
         transactions: List<Transaction>,
         filter: LedgerFilter,
         primaryCurrency: CurrencyCode,
-    ): List<Transaction> = when (filter) {
-        LedgerFilter.ALL -> transactions
-        LedgerFilter.FOREIGN -> transactions.filter { it.originalCurrency != primaryCurrency }
-        LedgerFilter.MERGED -> transactions.filter { it.mergedSources.size > 1 }
-        LedgerFilter.FOOD -> transactions.filter { it.category == TransactionCategory.FOOD }
-        LedgerFilter.TRANSPORT -> transactions.filter { it.category == TransactionCategory.TRANSPORT }
-        LedgerFilter.SHOPPING -> transactions.filter { it.category == TransactionCategory.SHOPPING }
-        LedgerFilter.DAILY -> transactions.filter { it.category == TransactionCategory.DAILY }
-        LedgerFilter.ENTERTAINMENT -> transactions.filter { it.category == TransactionCategory.ENTERTAINMENT }
+        selectedMonth: YearMonth? = null,
+        searchQuery: String = "",
+        searchAllMonths: Boolean = false,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): List<Transaction> {
+        val trimmedQuery = searchQuery.trim().lowercase()
+        val applyMonthFilter = selectedMonth != null && !(trimmedQuery.isNotEmpty() && searchAllMonths)
+
+        return transactions.filter { txn ->
+            if (applyMonthFilter) {
+                val txnMonth = YearMonth.from(Instant.ofEpochMilli(txn.timestampEpochMs).atZone(zoneId))
+                if (txnMonth != selectedMonth) return@filter false
+            }
+
+            val passesChip = when (filter) {
+                LedgerFilter.ALL -> true
+                LedgerFilter.FOREIGN -> txn.originalCurrency != primaryCurrency
+                LedgerFilter.MERGED -> txn.mergedSources.size > 1
+                LedgerFilter.FOOD -> txn.category == TransactionCategory.FOOD
+                LedgerFilter.TRANSPORT -> txn.category == TransactionCategory.TRANSPORT
+                LedgerFilter.SHOPPING -> txn.category == TransactionCategory.SHOPPING
+                LedgerFilter.DAILY -> txn.category == TransactionCategory.DAILY
+                LedgerFilter.ENTERTAINMENT -> txn.category == TransactionCategory.ENTERTAINMENT
+            }
+            if (!passesChip) return@filter false
+
+            if (trimmedQuery.isNotEmpty()) {
+                val matchesMerchant = txn.merchant.lowercase().contains(trimmedQuery)
+                val matchesNote = txn.note.orEmpty().lowercase().contains(trimmedQuery)
+                val matchesAccount = txn.account.lowercase().contains(trimmedQuery)
+                val matchesCategory = txn.category.displayNameZh.lowercase().contains(trimmedQuery)
+                if (!matchesMerchant && !matchesNote && !matchesAccount && !matchesCategory) {
+                    return@filter false
+                }
+            }
+
+            true
+        }
+    }
+
+    /**
+     * Applies full transaction edits while keeping booking-time FX snapshots immutable
+     * unless original amount or original currency actually changes.
+     */
+    fun applyFullEdit(
+        existing: Transaction,
+        isExpense: Boolean,
+        amountText: String,
+        originalCurrency: CurrencyCode,
+        merchant: String,
+        category: TransactionCategory,
+        note: String?,
+        timestampEpochMs: Long,
+        converter: CurrencyConverter,
+    ): Transaction? {
+        val newOriginal = MoneyAmount.parse(amountText, originalCurrency) ?: return null
+        if (newOriginal.minorUnits <= 0L) return null
+
+        val cleanMerchant = merchant.trim().ifEmpty { existing.merchant }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+
+        val amountOrCurrencyChanged =
+            newOriginal.minorUnits != existing.originalAmountMinor ||
+                newOriginal.currency != existing.originalCurrency
+
+        return if (amountOrCurrencyChanged) {
+            val snapshot = converter.convert(newOriginal, existing.primaryCurrency) ?: return null
+            existing.copy(
+                originalAmountMinor = snapshot.originalAmount.minorUnits,
+                originalCurrency = snapshot.originalAmount.currency,
+                fxRateSnapshot = snapshot.fxRateSnapshot,
+                primaryAmountMinor = snapshot.primaryAmount.minorUnits,
+                primaryCurrency = snapshot.primaryAmount.currency,
+                merchant = cleanMerchant,
+                category = category,
+                note = cleanNote,
+                timestampEpochMs = timestampEpochMs,
+                isExpense = isExpense,
+            )
+        } else {
+            existing.copy(
+                merchant = cleanMerchant,
+                category = category,
+                note = cleanNote,
+                timestampEpochMs = timestampEpochMs,
+                isExpense = isExpense,
+            )
+        }
     }
 
     fun calculateHeroState(
@@ -83,15 +167,20 @@ object LedgerSummaryCalculator {
         converter: CurrencyConverter,
         nowEpochMs: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        selectedMonth: YearMonth = YearMonth.from(Instant.ofEpochMilli(nowEpochMs).atZone(zoneId)),
     ): HeroSummary {
         val currentMonth = YearMonth.from(Instant.ofEpochMilli(nowEpochMs).atZone(zoneId))
-        val dayOfMonth = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).dayOfMonth.coerceAtLeast(1)
-
-        val currentMonthExpenses = confirmedTransactions.filter { txn ->
-            txn.isExpense && YearMonth.from(Instant.ofEpochMilli(txn.timestampEpochMs).atZone(zoneId)) == currentMonth
+        val dayDivisor = if (selectedMonth == currentMonth) {
+            Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).dayOfMonth.coerceAtLeast(1)
+        } else {
+            selectedMonth.lengthOfMonth().coerceAtLeast(1)
         }
 
-        val totalExpenseMinor = currentMonthExpenses.fold(0L) { acc, txn ->
+        val monthExpenses = confirmedTransactions.filter { txn ->
+            txn.isExpense && YearMonth.from(Instant.ofEpochMilli(txn.timestampEpochMs).atZone(zoneId)) == selectedMonth
+        }
+
+        val totalExpenseMinor = monthExpenses.fold(0L) { acc, txn ->
             val convertedMinor = if (txn.primaryCurrency == primaryCurrency) {
                 txn.primaryAmountMinor
             } else {
@@ -128,11 +217,17 @@ object LedgerSummaryCalculator {
             0f
         }
         val dailyAvgMinor = BigDecimal.valueOf(totalExpenseMinor)
-            .divide(BigDecimal.valueOf(dayOfMonth.toLong()), 0, RoundingMode.HALF_UP)
+            .divide(BigDecimal.valueOf(dayDivisor.toLong()), 0, RoundingMode.HALF_UP)
             .longValueExact()
 
+        val monthLabel = if (selectedMonth.year == currentMonth.year) {
+            "${selectedMonth.monthValue}月总支出"
+        } else {
+            "${selectedMonth.year}年${selectedMonth.monthValue}月总支出"
+        }
+
         return HeroSummary(
-            monthLabel = "${currentMonth.monthValue}月总支出",
+            monthLabel = monthLabel,
             totalExpenseMinor = totalExpenseMinor,
             secondaryTotalDisplay = secondaryDisplay,
             fxHintText = fxHint,

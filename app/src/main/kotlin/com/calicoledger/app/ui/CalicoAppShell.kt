@@ -112,6 +112,12 @@ fun CalicoAppShell(
                     CalicoTab.LEDGER -> LedgerScreen(
                         state = ledgerState,
                         hasActiveAutoCapture = hasActiveAutoCapture,
+                        onPreviousMonth = ledgerViewModel::selectPreviousMonth,
+                        onNextMonth = ledgerViewModel::selectNextMonth,
+                        onResetToCurrentMonth = ledgerViewModel::resetToCurrentMonth,
+                        onToggleSearch = ledgerViewModel::toggleSearchOpen,
+                        onSearchQueryChange = ledgerViewModel::updateSearchQuery,
+                        onToggleSearchAllMonths = ledgerViewModel::toggleSearchAllMonths,
                         onSelectFilter = ledgerViewModel::selectFilter,
                         onPetMascot = ledgerViewModel::petMascot,
                         onOpenPending = ledgerViewModel::openPendingTransaction,
@@ -121,6 +127,9 @@ fun CalicoAppShell(
 
                     CalicoTab.AI_NOTES -> AiNotesScreen(
                         state = aiState,
+                        onPreviousMonth = aiInsightsViewModel::selectPreviousMonth,
+                        onNextMonth = aiInsightsViewModel::selectNextMonth,
+                        onResetToCurrentMonth = aiInsightsViewModel::resetToCurrentMonth,
                         onRefresh = aiInsightsViewModel::refreshMonthlyInsight,
                         onQuestionInputChange = aiInsightsViewModel::updateQuestionInput,
                         onSubmitQuestion = aiInsightsViewModel::askQuestion,
@@ -287,8 +296,18 @@ fun CalicoAppShell(
     ledgerState.selectedDetailTransaction?.let { txn ->
         TransactionDetailSheet(
             transaction = txn,
-            onSave = { merchant, category, note ->
-                ledgerViewModel.updateTransactionDetails(txn.id, merchant, category, note)
+            converter = ledgerState.currencyConverter,
+            onSave = { isExpense, amountText, originalCurrency, merchant, category, note, timestampEpochMs ->
+                ledgerViewModel.updateTransactionFull(
+                    transactionId = txn.id,
+                    isExpense = isExpense,
+                    amountText = amountText,
+                    originalCurrency = originalCurrency,
+                    merchant = merchant,
+                    category = category,
+                    note = note,
+                    timestampEpochMs = timestampEpochMs,
+                )
             },
             onDelete = { ledgerViewModel.deleteTransaction(txn.id) },
             onClose = ledgerViewModel::closeDetail,

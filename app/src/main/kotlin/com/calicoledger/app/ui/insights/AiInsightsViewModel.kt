@@ -14,10 +14,12 @@ import com.calicoledger.core.model.CurrencyConverter
 import com.calicoledger.core.model.MonthlyReport
 import com.calicoledger.core.model.Transaction
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -31,6 +33,8 @@ data class MonthlyTrendPoint(
 )
 
 data class AiNotesUiState(
+    val selectedMonth: YearMonth = YearMonth.now(),
+    val canGoNextMonth: Boolean = false,
     val monthKey: String = "",
     val primaryCurrency: CurrencyCode = CurrencyCode.CNY,
     val secondaryCurrency: CurrencyCode = CurrencyCode.HKD,
@@ -77,6 +81,7 @@ object MonthlyTrendCalculator {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AiInsightsViewModel @Inject constructor(
     private val ledgerRepository: LedgerRepository,
@@ -86,7 +91,10 @@ class AiInsightsViewModel @Inject constructor(
     private val toastManager: CalicoToastManager,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AiNotesUiState())
+    private val zone: ZoneId = ZoneId.systemDefault()
+    private val selectedMonthFlow = MutableStateFlow(YearMonth.now(zone))
+
+    private val _uiState = MutableStateFlow(AiNotesUiState(selectedMonth = selectedMonthFlow.value))
     val uiState: StateFlow<AiNotesUiState> = _uiState.asStateFlow()
 
     private var cachedCurrentTxns: List<Transaction> = emptyList()
@@ -95,72 +103,96 @@ class AiInsightsViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val zone = ZoneId.systemDefault()
-            val currentMonth = YearMonth.now(zone)
-            val prevMonth = currentMonth.minusMonths(1)
-            val monthKey = currentMonth.toString()
+            selectedMonthFlow.flatMapLatest { selectedMonth ->
+                val prevMonth = selectedMonth.minusMonths(1)
+                val monthKey = selectedMonth.toString()
 
-            combine(
-                ledgerRepository.observeConfirmedTransactions(),
-                ledgerRepository.observeCurrencyRates(),
-                preferencesRepository.preferences,
-                ledgerRepository.observeAiInsight(monthKey),
-            ) { confirmed, rates, prefs, cachedInsight ->
-                val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
-                val currentTxns = confirmed.filter {
-                    YearMonth.from(Instant.ofEpochMilli(it.timestampEpochMs).atZone(zone)) == currentMonth
-                }
-                val prevTxns = confirmed.filter {
-                    YearMonth.from(Instant.ofEpochMilli(it.timestampEpochMs).atZone(zone)) == prevMonth
-                }
-                cachedCurrentTxns = currentTxns
-                cachedPreviousTxns = prevTxns
-                cachedConverter = converter
+                combine(
+                    ledgerRepository.observeConfirmedTransactions(),
+                    ledgerRepository.observeCurrencyRates(),
+                    preferencesRepository.preferences,
+                    ledgerRepository.observeAiInsight(monthKey),
+                ) { confirmed, rates, prefs, cachedInsight ->
+                    val currentMonth = YearMonth.now(zone)
+                    val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
+                    val currentTxns = confirmed.filter {
+                        YearMonth.from(Instant.ofEpochMilli(it.timestampEpochMs).atZone(zone)) == selectedMonth
+                    }
+                    val prevTxns = confirmed.filter {
+                        YearMonth.from(Instant.ofEpochMilli(it.timestampEpochMs).atZone(zone)) == prevMonth
+                    }
+                    cachedCurrentTxns = currentTxns
+                    cachedPreviousTxns = prevTxns
+                    cachedConverter = converter
 
-                val localSummary = localCalculator.calculateMonthlySummary(
-                    monthKey = monthKey,
-                    currentMonthTxns = currentTxns,
-                    previousMonthTxns = prevTxns,
-                    primaryCurrency = prefs.primaryCurrency,
-                    secondaryCurrency = prefs.secondaryCurrency,
-                    converter = converter,
-                    generatedAtEpochMs = System.currentTimeMillis(),
-                )
-                val cachedReport = runCatching { cachedInsight?.toMonthlyReportOrNull() }.getOrNull()
-                val reportToDisplay = if (
-                    cachedReport != null &&
-                    cachedReport.primaryCurrency == prefs.primaryCurrency &&
-                    cachedReport.comparison.currentMonthMinor == localSummary.totalExpenseMinor
-                ) {
-                    cachedReport
-                } else {
-                    localSummary.report
-                }
-
-                val secondaryDisplay = localSummary.secondaryTotalExpense
-                    ?.let { "≈ ${it.toDisplayString()}" }
-                    ?: ""
-
-                val trend = MonthlyTrendCalculator.buildLastSixMonths(
-                    confirmedTransactions = confirmed,
-                    currentMonth = currentMonth,
-                    primaryCurrency = prefs.primaryCurrency,
-                    converter = converter,
-                    zoneId = zone,
-                )
-
-                _uiState.update { state ->
-                    state.copy(
+                    val localSummary = localCalculator.calculateMonthlySummary(
                         monthKey = monthKey,
+                        currentMonthTxns = currentTxns,
+                        previousMonthTxns = prevTxns,
                         primaryCurrency = prefs.primaryCurrency,
                         secondaryCurrency = prefs.secondaryCurrency,
-                        report = reportToDisplay,
-                        secondaryTotalDisplay = secondaryDisplay,
-                        totalIncomeMinor = localSummary.totalIncomeMinor,
-                        trendPoints = trend,
+                        converter = converter,
+                        generatedAtEpochMs = System.currentTimeMillis(),
                     )
+                    val cachedReport = runCatching { cachedInsight?.toMonthlyReportOrNull() }.getOrNull()
+                    val reportToDisplay = if (
+                        cachedReport != null &&
+                        cachedReport.primaryCurrency == prefs.primaryCurrency &&
+                        cachedReport.comparison.currentMonthMinor == localSummary.totalExpenseMinor
+                    ) {
+                        cachedReport
+                    } else {
+                        localSummary.report
+                    }
+
+                    val secondaryDisplay = localSummary.secondaryTotalExpense
+                        ?.let { "≈ ${it.toDisplayString()}" }
+                        ?: ""
+
+                    val trend = MonthlyTrendCalculator.buildLastSixMonths(
+                        confirmedTransactions = confirmed,
+                        currentMonth = selectedMonth,
+                        primaryCurrency = prefs.primaryCurrency,
+                        converter = converter,
+                        zoneId = zone,
+                    )
+
+                    _uiState.update { state ->
+                        state.copy(
+                            selectedMonth = selectedMonth,
+                            canGoNextMonth = selectedMonth < currentMonth,
+                            monthKey = monthKey,
+                            primaryCurrency = prefs.primaryCurrency,
+                            secondaryCurrency = prefs.secondaryCurrency,
+                            report = reportToDisplay,
+                            secondaryTotalDisplay = secondaryDisplay,
+                            totalIncomeMinor = localSummary.totalIncomeMinor,
+                            trendPoints = trend,
+                        )
+                    }
                 }
             }.collect { }
+        }
+    }
+
+    fun selectPreviousMonth() {
+        selectedMonthFlow.update { it.minusMonths(1) }
+        _uiState.update { it.copy(latestAnswer = null, usedAiForReport = false) }
+    }
+
+    fun selectNextMonth() {
+        val currentMonth = YearMonth.now(zone)
+        if (selectedMonthFlow.value < currentMonth) {
+            selectedMonthFlow.update { it.plusMonths(1) }
+            _uiState.update { it.copy(latestAnswer = null, usedAiForReport = false) }
+        }
+    }
+
+    fun resetToCurrentMonth() {
+        val currentMonth = YearMonth.now(zone)
+        if (selectedMonthFlow.value != currentMonth) {
+            selectedMonthFlow.value = currentMonth
+            _uiState.update { it.copy(latestAnswer = null, usedAiForReport = false) }
         }
     }
 
@@ -180,7 +212,7 @@ class AiInsightsViewModel @Inject constructor(
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
             val prefs = preferencesRepository.current()
-            val monthKey = YearMonth.now(ZoneId.systemDefault()).toString()
+            val monthKey = selectedMonthFlow.value.toString()
             val now = System.currentTimeMillis()
             val result = aiInsightsEngine.generateMonthlyInsight(
                 monthKey = monthKey,

@@ -27,9 +27,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.R
 import com.calicoledger.app.ui.components.CategoryIconBadge
+import com.calicoledger.app.ui.components.MonthSwitcherPill
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
 import com.calicoledger.app.ui.theme.TabularHeroFractionStyle
@@ -74,6 +80,12 @@ private val RowTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("M
 fun LedgerScreen(
     state: LedgerUiState,
     hasActiveAutoCapture: Boolean,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onResetToCurrentMonth: () -> Unit,
+    onToggleSearch: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleSearchAllMonths: () -> Unit,
     onSelectFilter: (LedgerFilter) -> Unit,
     onPetMascot: () -> Unit,
     onOpenPending: (Transaction) -> Unit,
@@ -91,7 +103,13 @@ fun LedgerScreen(
             .padding(top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LedgerTopHeader(hasActiveAutoCapture = hasActiveAutoCapture)
+        LedgerTopHeader(
+            hasActiveAutoCapture = hasActiveAutoCapture,
+            state = state,
+            onPreviousMonth = onPreviousMonth,
+            onNextMonth = onNextMonth,
+            onResetToCurrentMonth = onResetToCurrentMonth,
+        )
 
         HeroDualCurrencyCard(
             state = state,
@@ -123,16 +141,43 @@ fun LedgerScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "最近账单",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.textPrimary,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = if (state.isSearchOpen && state.searchQuery.isNotBlank() && state.searchAllMonths) {
+                            "全部月份搜索"
+                        } else {
+                            "最近账单"
+                        },
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (state.isSearchOpen) colors.primary.copy(alpha = 0.14f)
+                                else colors.surfaceMuted.copy(alpha = 0.7f),
+                            )
+                            .clickable(onClick = onToggleSearch),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (state.isSearchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                            contentDescription = if (state.isSearchOpen) "关闭搜索" else "搜索账单",
+                            tint = if (state.isSearchOpen) colors.primary else colors.textSecondary,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                }
                 Text(
                     text = "共 ${state.filteredTransactions.size} 笔  ${
                         MoneyAmount(state.filteredExpenseTotalMinor, state.primaryCurrency).toDisplayString()
@@ -141,10 +186,93 @@ fun LedgerScreen(
                     color = colors.textSecondary,
                 )
             }
+
+            if (state.isSearchOpen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(CircleShape)
+                            .background(colors.canvas)
+                            .border(1.dp, colors.borderHairline, CircleShape)
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Search,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(14.dp),
+                        )
+                        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                            if (state.searchQuery.isEmpty()) {
+                                Text(
+                                    text = "搜商户、备注或分类",
+                                    fontSize = 11.5.sp,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                            BasicTextField(
+                                value = state.searchQuery,
+                                onValueChange = onSearchQueryChange,
+                                singleLine = true,
+                                textStyle = TabularAmountStyle.copy(
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = colors.textPrimary,
+                                ),
+                                cursorBrush = SolidColor(colors.primary),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (state.searchQuery.isNotEmpty()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "清除关键词",
+                                tint = colors.textMuted,
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onSearchQueryChange("") },
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "全部月份",
+                        fontSize = 10.5.sp,
+                        fontWeight = if (state.searchAllMonths) FontWeight.Bold else FontWeight.Medium,
+                        color = if (state.searchAllMonths) Color.White else colors.textSecondary,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (state.searchAllMonths) colors.primary else colors.surfaceMuted)
+                            .clickable(onClick = onToggleSearchAllMonths)
+                            .padding(horizontal = 9.dp, vertical = 7.dp),
+                    )
+                }
+            }
+
             HorizontalDivider(color = colors.borderHairline)
 
             if (state.filteredTransactions.isEmpty()) {
+                val emptyText = when {
+                    state.isSearchOpen && state.searchQuery.isNotBlank() -> "没有找到匹配的账单"
+                    state.canGoNextMonth -> "这个月没有账单记录"
+                    else -> "还没有账单，记下第一笔吧"
+                }
                 EmptyLedgerContent(
+                    message = emptyText,
+                    showAction = !(state.isSearchOpen && state.searchQuery.isNotBlank()),
                     onOpenManualAdd = onOpenManualAdd,
                 )
             } else {
@@ -168,53 +296,69 @@ fun LedgerScreen(
 }
 
 @Composable
-private fun LedgerTopHeader(hasActiveAutoCapture: Boolean) {
+private fun LedgerTopHeader(
+    hasActiveAutoCapture: Boolean,
+    state: LedgerUiState,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onResetToCurrentMonth: () -> Unit,
+) {
     val colors = CalicoTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Image(
             painter = painterResource(R.drawable.calico_mascot_main),
             contentDescription = "小三花",
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(34.dp)
+                .size(32.dp)
                 .clip(CircleShape)
                 .border(2.dp, colors.primary.copy(alpha = 0.25f), CircleShape),
         )
         Text(
             text = "三花账本",
-            fontSize = 17.sp,
+            fontSize = 16.sp,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
+            maxLines = 1,
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
             modifier = Modifier
                 .clip(CircleShape)
                 .background(
                     if (hasActiveAutoCapture) colors.primary.copy(alpha = 0.12f)
                     else colors.surfaceMuted,
                 )
-                .padding(horizontal = 8.dp, vertical = 3.dp),
+                .padding(horizontal = 6.dp, vertical = 2.5.dp),
         ) {
             Box(
                 modifier = Modifier
-                    .size(5.dp)
+                    .size(4.5.dp)
                     .clip(CircleShape)
                     .background(if (hasActiveAutoCapture) colors.primary else colors.textMuted),
             )
             Text(
-                text = if (hasActiveAutoCapture) "值班中" else "手动记账",
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
+                text = if (hasActiveAutoCapture) "值班中" else "手动",
+                fontSize = 9.5.sp,
+                lineHeight = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = if (hasActiveAutoCapture) colors.primary else colors.textSecondary,
+                maxLines = 1,
             )
         }
+        Spacer(Modifier.weight(1f))
+        MonthSwitcherPill(
+            selectedMonth = state.selectedMonth,
+            canGoNext = state.canGoNextMonth,
+            onPrevious = onPreviousMonth,
+            onNext = onNextMonth,
+            onResetToCurrent = onResetToCurrentMonth,
+        )
     }
 }
 
@@ -669,6 +813,8 @@ private fun TransactionRow(
 
 @Composable
 private fun EmptyLedgerContent(
+    message: String,
+    showAction: Boolean,
     onOpenManualAdd: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
@@ -689,21 +835,23 @@ private fun EmptyLedgerContent(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "还没有账单，记下第一笔吧",
+            text = message,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
         )
-        Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = onOpenManualAdd,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.primary,
-                contentColor = Color.White,
-            ),
-            shape = CircleShape,
-        ) {
-            Text("记一笔", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        if (showAction) {
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = onOpenManualAdd,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primary,
+                    contentColor = Color.White,
+                ),
+                shape = CircleShape,
+            ) {
+                Text("记一笔", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

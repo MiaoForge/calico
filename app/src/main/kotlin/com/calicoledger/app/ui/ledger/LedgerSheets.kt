@@ -1,5 +1,8 @@
 package com.calicoledger.app.ui.ledger
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -23,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Shield
@@ -39,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -47,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -65,10 +71,41 @@ import com.calicoledger.core.model.Transaction
 import com.calicoledger.core.model.TransactionCategory
 import com.calicoledger.core.pipeline.DeduplicationEngine
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val SheetDateFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+
+private fun showDateTimePicker(
+    context: Context,
+    initialEpochMs: Long,
+    onPicked: (Long) -> Unit,
+) {
+    val zone = ZoneId.systemDefault()
+    val initial = Instant.ofEpochMilli(initialEpochMs).atZone(zone).toLocalDateTime()
+    DatePickerDialog(
+        context,
+        { _, year, monthZeroBased, dayOfMonth ->
+            TimePickerDialog(
+                context,
+                { _, hourOfDay, minute ->
+                    val picked = LocalDateTime.of(year, monthZeroBased + 1, dayOfMonth, hourOfDay, minute)
+                        .atZone(zone)
+                        .toInstant()
+                        .toEpochMilli()
+                    onPicked(picked)
+                },
+                initial.hour,
+                initial.minute,
+                true,
+            ).show()
+        },
+        initial.year,
+        initial.monthValue - 1,
+        initial.dayOfMonth,
+    ).show()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -290,19 +327,51 @@ fun AutoCaptureConfirmSheet(
 @Composable
 fun TransactionDetailSheet(
     transaction: Transaction,
-    onSave: (merchant: String, category: TransactionCategory, note: String?) -> Unit,
+    converter: CurrencyConverter,
+    onSave: (
+        isExpense: Boolean,
+        amountText: String,
+        originalCurrency: CurrencyCode,
+        merchant: String,
+        category: TransactionCategory,
+        note: String?,
+        timestampEpochMs: Long,
+    ) -> Unit,
     onDelete: () -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var isExpense by remember(transaction.id) { mutableStateOf(transaction.isExpense) }
+    var selectedCurrency by remember(transaction.id) { mutableStateOf(transaction.originalCurrency) }
+    var amountText by remember(transaction.id) {
+        mutableStateOf(transaction.originalAmount.toBigDecimal().toPlainString())
+    }
     var merchantText by remember(transaction.id) { mutableStateOf(transaction.merchant) }
     var selectedCategory by remember(transaction.id) { mutableStateOf(transaction.category) }
     var noteText by remember(transaction.id) { mutableStateOf(transaction.note.orEmpty()) }
-    val formattedTime = remember(transaction.timestampEpochMs) {
-        Instant.ofEpochMilli(transaction.timestampEpochMs)
+    var timestampMs by remember(transaction.id) { mutableLongStateOf(transaction.timestampEpochMs) }
+
+    val formattedTime = remember(timestampMs) {
+        Instant.ofEpochMilli(timestampMs)
             .atZone(ZoneId.systemDefault())
             .format(SheetDateFormatter)
+    }
+
+    val parsedOriginal = remember(amountText, selectedCurrency) {
+        MoneyAmount.parse(amountText, selectedCurrency)?.takeIf { it.minorUnits > 0L }
+    }
+    val fxChanged = parsedOriginal != null && (
+        parsedOriginal.minorUnits != transaction.originalAmountMinor ||
+            parsedOriginal.currency != transaction.originalCurrency
+        )
+    val previewUpdatedSnapshot = remember(parsedOriginal, fxChanged, transaction.primaryCurrency, converter) {
+        if (fxChanged) {
+            converter.convert(parsedOriginal, transaction.primaryCurrency)
+        } else {
+            null
+        }
     }
 
     ModalBottomSheet(
@@ -317,7 +386,7 @@ fun TransactionDetailSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -351,16 +420,77 @@ fun TransactionDetailSheet(
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
+                    val headerPrimary = previewUpdatedSnapshot?.primaryAmount ?: transaction.primaryAmount
                     Text(
-                        text = "${if (transaction.isExpense) "-" else "+"}${transaction.primaryAmount.toDisplayString()}",
+                        text = "${if (isExpense) "-" else "+"}${headerPrimary.toDisplayString()}",
                         style = TabularAmountStyle.copy(fontSize = 20.sp),
-                        color = if (transaction.isExpense) colors.textPrimary else colors.income,
+                        color = if (isExpense) colors.textPrimary else colors.income,
                     )
-                    if (transaction.originalCurrency != transaction.primaryCurrency) {
+                    if (selectedCurrency != transaction.primaryCurrency) {
+                        val headerOriginal = parsedOriginal ?: transaction.originalAmount
                         Text(
-                            text = "原币 ${transaction.originalAmount.toDisplayString()}",
+                            text = "原币 ${headerOriginal.toDisplayString()}",
                             style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
                             color = colors.primary,
+                        )
+                    }
+                }
+            }
+
+            // Expense / Income direction switch
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceMuted)
+                    .padding(3.dp),
+            ) {
+                listOf(true to "支出", false to "收入").forEach { (expenseFlag, label) ->
+                    val active = isExpense == expenseFlag
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(if (active) colors.surface else Color.Transparent)
+                            .clickable { isExpense = expenseFlag }
+                            .padding(vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (active) {
+                                if (expenseFlag) colors.primary else colors.income
+                            } else {
+                                colors.textSecondary
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Currency selector
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                CurrencyCode.entries.forEach { code ->
+                    val selected = code == selectedCurrency
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) colors.primary else colors.surfaceMuted)
+                            .clickable { selectedCurrency = code }
+                            .padding(horizontal = 11.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = "${code.code} ${code.symbol}",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color.White else colors.textSecondary,
                         )
                     }
                 }
@@ -375,6 +505,18 @@ fun TransactionDetailSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("金额 (${selectedCurrency.displayNameZh})", fontSize = 11.sp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    textStyle = TabularAmountStyle.copy(fontSize = 16.sp, color = colors.textPrimary),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = calicoFieldColors(),
+                )
+
+                OutlinedTextField(
                     value = merchantText,
                     onValueChange = { merchantText = it },
                     label = { Text("商户", fontSize = 11.sp) },
@@ -383,18 +525,63 @@ fun TransactionDetailSheet(
                     shape = RoundedCornerShape(14.dp),
                     colors = calicoFieldColors(),
                 )
-                SheetInfoRow(
-                    label = "原币金额",
-                    value = transaction.originalAmount.toDisplayString(includeCode = true),
-                )
-                SheetInfoRow(
-                    label = "入账汇率快照（不可变）",
-                    value = "1 ${transaction.originalCurrency.code} = ${transaction.fxRateSnapshot} ${transaction.primaryCurrency.code}",
-                )
-                SheetInfoRow(
-                    label = "锁定主币金额",
-                    value = transaction.primaryAmount.toDisplayString(includeCode = true),
-                )
+
+                // Clickable Transaction Date/Time Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(1.dp, colors.borderHairline, RoundedCornerShape(12.dp))
+                        .clickable {
+                            showDateTimePicker(context, timestampMs) { picked ->
+                                timestampMs = picked
+                            }
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.CalendarMonth,
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text("交易时间", fontSize = 11.5.sp, color = colors.textMuted)
+                    }
+                    Text(
+                        text = "$formattedTime  修改",
+                        style = TabularAmountStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = colors.primary,
+                    )
+                }
+
+                if (fxChanged && previewUpdatedSnapshot != null) {
+                    SheetInfoRow(
+                        label = "保存后按当前汇率重算",
+                        value = "1 ${selectedCurrency.code} = ${previewUpdatedSnapshot.fxRateSnapshot} ${transaction.primaryCurrency.code}",
+                        valueColor = colors.primary,
+                    )
+                    SheetInfoRow(
+                        label = "新主币金额",
+                        value = previewUpdatedSnapshot.primaryAmount.toDisplayString(includeCode = true),
+                    )
+                } else {
+                    SheetInfoRow(
+                        label = "入账汇率快照（不可变）",
+                        value = "1 ${transaction.originalCurrency.code} = ${transaction.fxRateSnapshot} ${transaction.primaryCurrency.code}",
+                    )
+                    SheetInfoRow(
+                        label = "锁定主币金额",
+                        value = transaction.primaryAmount.toDisplayString(includeCode = true),
+                    )
+                }
+
                 SheetInfoRow(
                     label = "捕获来源",
                     value = transaction.mergedSources.joinToString(" + ") { it.displayNameZh },
@@ -438,7 +625,17 @@ fun TransactionDetailSheet(
                     Text("删掉这笔", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Button(
-                    onClick = { onSave(merchantText.trim().ifEmpty { transaction.merchant }, selectedCategory, noteText) },
+                    onClick = {
+                        onSave(
+                            isExpense,
+                            amountText,
+                            selectedCurrency,
+                            merchantText.trim().ifEmpty { transaction.merchant },
+                            selectedCategory,
+                            noteText,
+                            timestampMs,
+                        )
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.primary,
                         contentColor = Color.White,
@@ -468,10 +665,12 @@ fun ManualAddTransactionSheet(
         category: TransactionCategory,
         account: String,
         note: String?,
+        timestampEpochMs: Long,
     ) -> Boolean,
     onClose: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var isExpense by remember { mutableStateOf(true) }
     var currency by remember { mutableStateOf(primaryCurrency) }
@@ -480,7 +679,14 @@ fun ManualAddTransactionSheet(
     var account by remember { mutableStateOf("微信零钱") }
     var category by remember { mutableStateOf(TransactionCategory.FOOD) }
     var note by remember { mutableStateOf("") }
+    var selectedTimestampMs by remember { mutableStateOf<Long?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val formattedSelectedTime = remember(selectedTimestampMs) {
+        selectedTimestampMs?.let {
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).format(SheetDateFormatter)
+        }
+    }
 
     val previewSnapshot = remember(amountText, currency, primaryCurrency, converter) {
         val parsed = MoneyAmount.parse(amountText, currency)?.takeIf { it.minorUnits > 0L } ?: return@remember null
@@ -627,6 +833,59 @@ fun ManualAddTransactionSheet(
                 colors = calicoFieldColors(),
             )
 
+            // Optional historical date/time picker row
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.canvas)
+                    .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
+                    .clickable {
+                        showDateTimePicker(context, selectedTimestampMs ?: System.currentTimeMillis()) { picked ->
+                            selectedTimestampMs = picked
+                        }
+                    }
+                    .padding(horizontal = 12.dp, vertical = 11.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.CalendarMonth,
+                        contentDescription = null,
+                        tint = colors.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text("交易时间", fontSize = 12.sp, color = colors.textSecondary)
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = formattedSelectedTime ?: "现在",
+                        style = TabularAmountStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                        color = colors.primary,
+                    )
+                    if (selectedTimestampMs != null) {
+                        Text(
+                            text = "重置",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textSecondary,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(colors.surfaceMuted)
+                                .clickable { selectedTimestampMs = null }
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("分类", fontSize = 11.sp, color = colors.textSecondary)
                 CategoryChipRow(selected = category, onSelect = { category = it })
@@ -648,7 +907,16 @@ fun ManualAddTransactionSheet(
 
             Button(
                 onClick = {
-                    val saved = onSave(isExpense, currency, amountText, merchant, category, account, note)
+                    val saved = onSave(
+                        isExpense,
+                        currency,
+                        amountText,
+                        merchant,
+                        category,
+                        account,
+                        note,
+                        selectedTimestampMs ?: System.currentTimeMillis(),
+                    )
                     if (!saved) {
                         errorMessage = "请输入大于 0 的有效金额和商户名称（确认该币种存在汇率）"
                     }

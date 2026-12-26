@@ -25,11 +25,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.time.YearMonth
 import java.util.UUID
 import javax.inject.Inject
 
 private data class LocalModalState(
+    val selectedMonth: YearMonth = YearMonth.now(),
     val selectedFilter: LedgerFilter = LedgerFilter.ALL,
+    val searchQuery: String = "",
+    val isSearchOpen: Boolean = false,
+    val searchAllMonths: Boolean = false,
     val selectedDetailTransaction: Transaction? = null,
     val showManualAddSheet: Boolean = false,
     val whisperIndex: Int = 0,
@@ -77,6 +82,7 @@ class LedgerViewModel @Inject constructor(
         busPreview: PendingCapturePreview?,
         local: LocalModalState,
     ): LedgerUiState {
+        val currentMonth = YearMonth.now()
         val hero = LedgerSummaryCalculator.calculateHeroState(
             confirmedTransactions = confirmed,
             primaryCurrency = prefs.primaryCurrency,
@@ -84,11 +90,15 @@ class LedgerViewModel @Inject constructor(
             monthlyBudgetMinor = prefs.monthlyBudgetMinor,
             converter = converter,
             nowEpochMs = System.currentTimeMillis(),
+            selectedMonth = local.selectedMonth,
         )
         val filtered = LedgerSummaryCalculator.filterTransactions(
             transactions = confirmed,
             filter = local.selectedFilter,
             primaryCurrency = prefs.primaryCurrency,
+            selectedMonth = local.selectedMonth,
+            searchQuery = if (local.isSearchOpen) local.searchQuery else "",
+            searchAllMonths = local.isSearchOpen && local.searchAllMonths,
         )
         val filteredExpenseTotal = filtered.filter { it.isExpense }.fold(0L) { acc, txn ->
             val value = if (txn.primaryCurrency == prefs.primaryCurrency) {
@@ -106,6 +116,8 @@ class LedgerViewModel @Inject constructor(
         }
 
         return LedgerUiState(
+            selectedMonth = local.selectedMonth,
+            canGoNextMonth = local.selectedMonth < currentMonth,
             monthLabel = hero.monthLabel,
             primaryCurrency = prefs.primaryCurrency,
             secondaryCurrency = prefs.secondaryCurrency,
@@ -117,6 +129,9 @@ class LedgerViewModel @Inject constructor(
             budgetProgress = hero.budgetProgress,
             dailyAvgMinor = hero.dailyAvgMinor,
             selectedFilter = local.selectedFilter,
+            searchQuery = local.searchQuery,
+            isSearchOpen = local.isSearchOpen,
+            searchAllMonths = local.searchAllMonths,
             filteredTransactions = filtered,
             filteredExpenseTotalMinor = filteredExpenseTotal,
             pendingTransactions = pending,
@@ -127,6 +142,43 @@ class LedgerViewModel @Inject constructor(
             whisperIndex = local.whisperIndex,
             isSimulating = local.isSimulating,
         )
+    }
+
+    fun selectPreviousMonth() {
+        localState.update { it.copy(selectedMonth = it.selectedMonth.minusMonths(1)) }
+    }
+
+    fun selectNextMonth() {
+        val currentMonth = YearMonth.now()
+        localState.update { state ->
+            if (state.selectedMonth < currentMonth) {
+                state.copy(selectedMonth = state.selectedMonth.plusMonths(1))
+            } else {
+                state
+            }
+        }
+    }
+
+    fun resetToCurrentMonth() {
+        localState.update { it.copy(selectedMonth = YearMonth.now()) }
+    }
+
+    fun toggleSearchOpen() {
+        localState.update { state ->
+            if (state.isSearchOpen) {
+                state.copy(isSearchOpen = false, searchQuery = "", searchAllMonths = false)
+            } else {
+                state.copy(isSearchOpen = true)
+            }
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        localState.update { it.copy(searchQuery = query) }
+    }
+
+    fun toggleSearchAllMonths() {
+        localState.update { it.copy(searchAllMonths = !it.searchAllMonths) }
     }
 
     fun selectFilter(filter: LedgerFilter) {
@@ -246,35 +298,39 @@ class LedgerViewModel @Inject constructor(
         }
     }
 
-    fun updateTransactionDetails(
+    fun updateTransactionFull(
         transactionId: String,
+        isExpense: Boolean,
+        amountText: String,
+        originalCurrency: CurrencyCode,
         merchant: String,
         category: TransactionCategory,
         note: String?,
+        timestampEpochMs: Long,
     ) {
         viewModelScope.launch {
-            val cleanMerchant = merchant.trim().takeIf { it.isNotEmpty() }
-            if (cleanMerchant != null) {
-                ledgerRepository.updateTransactionDetails(
-                    id = transactionId,
-                    merchant = cleanMerchant,
-                    category = category,
-                    note = note?.trim()?.takeIf { it.isNotEmpty() },
-                )
-            } else {
-                ledgerRepository.updateTransactionCategoryAndNote(
-                    id = transactionId,
-                    category = category,
-                    note = note?.trim()?.takeIf { it.isNotEmpty() },
-                )
+            val existing = ledgerRepository.getTransactionById(transactionId) ?: return@launch
+            val updated = LedgerSummaryCalculator.applyFullEdit(
+                existing = existing,
+                isExpense = isExpense,
+                amountText = amountText,
+                originalCurrency = originalCurrency,
+                merchant = merchant,
+                category = category,
+                note = note,
+                timestampEpochMs = timestampEpochMs,
+                converter = uiState.value.currencyConverter,
+            )
+            if (updated == null) {
+                toastManager.showWarning("请输入有效金额")
+                return@launch
             }
-            val ruleMerchant = cleanMerchant
-                ?: uiState.value.selectedDetailTransaction?.takeIf { it.id == transactionId }?.merchant
-            if (!ruleMerchant.isNullOrBlank()) {
-                preferencesRepository.setMerchantCategoryRule(ruleMerchant, category)
+            ledgerRepository.saveTransaction(updated)
+            if (updated.merchant.isNotBlank()) {
+                preferencesRepository.setMerchantCategoryRule(updated.merchant, updated.category)
             }
             closeDetail()
-            toastManager.showSuccess("账单详情已更新")
+            toastManager.showSuccess("账单已更新")
         }
     }
 
@@ -294,6 +350,7 @@ class LedgerViewModel @Inject constructor(
         category: TransactionCategory,
         account: String,
         note: String?,
+        timestampEpochMs: Long = System.currentTimeMillis(),
     ): Boolean {
         val originalMoney = MoneyAmount.parse(amountText, currency) ?: return false
         if (originalMoney.minorUnits <= 0L) return false
@@ -313,7 +370,7 @@ class LedgerViewModel @Inject constructor(
             category = category,
             account = account.trim().ifEmpty { "手动账户" },
             mergedSources = listOf(CaptureSource.MANUAL),
-            timestampEpochMs = System.currentTimeMillis(),
+            timestampEpochMs = timestampEpochMs,
             note = note?.trim()?.takeIf { it.isNotEmpty() },
             isConfirmed = true,
             isExpense = isExpense,

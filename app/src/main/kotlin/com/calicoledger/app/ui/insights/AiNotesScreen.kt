@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -58,6 +57,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.R
+import com.calicoledger.app.ui.components.MonthSwitcherPill
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
 import com.calicoledger.core.model.CategoryBreakdown
@@ -81,6 +81,9 @@ private enum class AiChartMode(val labelZh: String) {
 @Composable
 fun AiNotesScreen(
     state: AiNotesUiState,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onResetToCurrentMonth: () -> Unit,
     onRefresh: () -> Unit,
     onQuestionInputChange: (String) -> Unit,
     onSubmitQuestion: (String?) -> Unit,
@@ -92,9 +95,13 @@ fun AiNotesScreen(
     val currentMonthExpenseMinor = report?.comparison?.currentMonthMinor ?: 0L
     var chartMode by remember { mutableStateOf(AiChartMode.TREND) }
 
-    val monthDisplayLabel = remember(state.monthKey) {
-        val monthNum = state.monthKey.substringAfter("-", "").toIntOrNull()
-        if (monthNum != null) "${monthNum}月" else "本月"
+    val monthDisplayLabel = remember(state.selectedMonth) {
+        val nowYear = java.time.YearMonth.now().year
+        if (state.selectedMonth.year == nowYear) {
+            "${state.selectedMonth.monthValue}月"
+        } else {
+            "${state.selectedMonth.year}年${state.selectedMonth.monthValue}月"
+        }
     }
 
     // Strictly fixed-viewport Tab 2 (no outer page scroll).
@@ -111,37 +118,50 @@ fun AiNotesScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "三花的财务小纸条",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                IconButton(
-                    onClick = onRefresh,
-                    enabled = !state.isRefreshing,
+                Text(
+                    text = "小纸条",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                )
+                MonthSwitcherPill(
+                    selectedMonth = state.selectedMonth,
+                    canGoNext = state.canGoNextMonth,
+                    onPrevious = onPreviousMonth,
+                    onNext = onNextMonth,
+                    onResetToCurrent = onResetToCurrentMonth,
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(28.dp)
                         .clip(CircleShape)
                         .background(colors.surface)
-                        .border(1.dp, colors.borderHairline, CircleShape),
+                        .border(1.dp, colors.borderHairline, CircleShape)
+                        .clickable(enabled = !state.isRefreshing, onClick = onRefresh),
+                    contentAlignment = Alignment.Center,
                 ) {
                     if (state.isRefreshing) {
                         CircularProgressIndicator(
                             color = colors.primary,
                             strokeWidth = 2.dp,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(13.dp),
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
                             contentDescription = "刷新洞察",
                             tint = colors.primary,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(15.dp),
                         )
                     }
                 }
@@ -152,19 +172,20 @@ fun AiNotesScreen(
                         .clip(CircleShape)
                         .background(colors.primary.copy(alpha = 0.12f))
                         .clickable(onClick = onOpenMonthlyReport)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
                 ) {
                     Text(
-                        text = "完整小报告",
-                        fontSize = 11.sp,
+                        text = "完整报告",
+                        fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = colors.primary,
+                        maxLines = 1,
                     )
                     Icon(
                         imageVector = Icons.Rounded.ArrowOutward,
                         contentDescription = null,
                         tint = colors.primary,
-                        modifier = Modifier.size(13.dp),
+                        modifier = Modifier.size(12.dp),
                     )
                 }
             }
