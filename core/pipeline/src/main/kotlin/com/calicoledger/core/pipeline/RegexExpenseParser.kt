@@ -63,6 +63,10 @@ class RegexExpenseParser {
         AMOUNT_SUFFIX_CURRENCY_REGEX.find(text)?.let { match ->
             toExtractedAmount(match.groupValues[2], match.groupValues[1])?.let { return it }
         }
+        // Fallback for bare decimal amounts directly following a transaction verb (e.g. "支出18.50").
+        VERB_PREFIX_BARE_DECIMAL_REGEX.find(text)?.let { match ->
+            toExtractedAmount("CNY", match.groupValues[1])?.let { return it }
+        }
         return null
     }
 
@@ -94,7 +98,7 @@ class RegexExpenseParser {
         }
         return when (source) {
             CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> "微信商户"
-            CaptureSource.ALIPAY_NOTIFICATION -> "支付宝商户"
+            CaptureSource.ALIPAY_NOTIFICATION, CaptureSource.ALIPAY_ACCESSIBILITY -> "支付宝商户"
             CaptureSource.BANK_NOTIFICATION, CaptureSource.BANK_SMS -> "银行卡消费"
             else -> "未知商户"
         }
@@ -149,7 +153,7 @@ class RegexExpenseParser {
 
         return when (source) {
             CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> "微信支付"
-            CaptureSource.ALIPAY_NOTIFICATION -> "支付宝"
+            CaptureSource.ALIPAY_NOTIFICATION, CaptureSource.ALIPAY_ACCESSIBILITY -> "支付宝"
             CaptureSource.BANK_NOTIFICATION, CaptureSource.BANK_SMS -> "银行卡"
             else -> "未知账户"
         }
@@ -259,6 +263,11 @@ class RegexExpenseParser {
         private val AMOUNT_SUFFIX_CURRENCY_REGEX = Regex(
             pattern = "$NUMBER_GROUP\\s*$CURRENCY_SUFFIX_GROUP",
             option = RegexOption.IGNORE_CASE,
+        )
+
+        private val VERB_PREFIX_BARE_DECIMAL_REGEX = Regex(
+            pattern = "(?:实付|消费|支出|支付|付款|扣款|扣费|退款|退回|收款|入账|到账|转账|转出|交易金额)\\s*" +
+                "(?:金额)?[:：为是]?\\s*(\\d{1,3}(?:,\\d{3})+\\.\\d{1,2}|\\d+\\.\\d{1,2})(?![\\d.])",
         )
 
         private val MERCHANT_PATTERNS = listOf(

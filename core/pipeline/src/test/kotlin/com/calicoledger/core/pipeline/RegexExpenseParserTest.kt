@@ -63,6 +63,15 @@ class RegexExpenseParserTest {
         assertNotNull(refund)
         assertEquals(3500L, refund!!.originalAmountMinor)
         assertFalse(refund.isExpense)
+
+        val bareDecimal = sanitizeAndParse(
+            raw = "你有一笔支出18.50",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(bareDecimal)
+        assertEquals(1850L, bareDecimal!!.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, bareDecimal.originalCurrency)
+        assertTrue(bareDecimal.isExpense)
     }
 
     @Test

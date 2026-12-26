@@ -1,6 +1,7 @@
 package com.calicoledger.capture.privileged
 
 import com.calicoledger.core.model.CaptureSource
+import com.calicoledger.core.pipeline.RegexExpenseParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -14,6 +15,7 @@ class WeChatPaymentNodeExtractorTest {
         debounceWindowMs = 3_000L,
         idGenerator = { (seq++).toString() },
     )
+    private val parser = RegexExpenseParser()
     private val baseTime = 1_735_167_000_000L
 
     @Test
@@ -35,16 +37,67 @@ class WeChatPaymentNodeExtractorTest {
     }
 
     @Test
-    fun rejectsNonWeChatPackagesChatScreensAndIncompleteNodes() {
+    fun mergesSplitCurrencyAndAmountNodesAndIgnoresShareButton() {
+        val splitWeChatNodes = listOf(
+            "支付成功",
+            "星巴克咖啡(静安寺店)",
+            "¥",
+            "42.50",
+            "发送给朋友",
+            "完成",
+        )
+
+        val diag = extractor.extractWithDiagnostics("com.tencent.mm", splitWeChatNodes, baseTime)
+        assertEquals("CAPTURED", diag.reason)
+        val event = diag.event
+        assertNotNull(event)
+        assertEquals(CaptureSource.WECHAT_ACCESSIBILITY, event?.source)
+
+        val parsed = parser.parse(event!!.rawText, event.source)
+        assertNotNull(parsed)
+        assertEquals("星巴克咖啡(静安寺店)", parsed?.merchant)
+        assertEquals(4250L, parsed?.originalAmountMinor)
+    }
+
+    @Test
+    fun extractsAlipayCompletionPageWithBareDecimalAmount() {
+        val alipayNodes = listOf(
+            "付款成功",
+            "盒马鲜生",
+            "68.90",
+            "付款方式",
+            "花呗",
+            "完成",
+        )
+
+        val diag = extractor.extractWithDiagnostics("com.eg.android.AlipayGphone", alipayNodes, baseTime)
+        assertEquals("CAPTURED", diag.reason)
+        val event = diag.event
+        assertNotNull(event)
+        assertEquals(CaptureSource.ALIPAY_ACCESSIBILITY, event?.source)
+
+        val parsed = parser.parse(event!!.rawText, event.source)
+        assertNotNull(parsed)
+        assertEquals("盒马鲜生", parsed?.merchant)
+        assertEquals(6890L, parsed?.originalAmountMinor)
+        assertEquals("花呗", parsed?.account)
+    }
+
+    @Test
+    fun rejectsNonWhitelistedPackagesChatScreensAndIncompleteNodes() {
         val paymentNodes = listOf("支付成功", "¥42.50", "星巴克")
-        assertNull(extractor.extract("com.eg.android.AlipayGphone", paymentNodes, baseTime))
+        val nonWhitelist = extractor.extractWithDiagnostics("com.example.random", paymentNodes, baseTime)
+        assertNull(nonWhitelist.event)
+        assertEquals("NON_WHITELIST_PKG", nonWhitelist.reason)
 
         // Hard safety gate: chat screen containing payment words/amounts must be rejected.
         val chatNodes = listOf("张三", "我刚刚支付成功了¥42.50", "按住 说话", "发送", "语音通话")
-        assertNull(extractor.extract("com.tencent.mm", chatNodes, baseTime))
+        val chatDiag = extractor.extractWithDiagnostics("com.tencent.mm", chatNodes, baseTime)
+        assertNull(chatDiag.event)
+        assertEquals("CHAT_SCREEN_REJECTED", chatDiag.reason)
 
         // Missing amount or missing completion marker.
-        assertNull(extractor.extract("com.tencent.mm", listOf("支付成功", "完成"), baseTime))
-        assertNull(extractor.extract("com.tencent.mm", listOf("星巴克", "¥42.50"), baseTime))
+        assertEquals("NO_AMOUNT_FOUND", extractor.extractWithDiagnostics("com.tencent.mm", listOf("支付成功", "完成"), baseTime).reason)
+        assertEquals("NO_PAYMENT_MARKER", extractor.extractWithDiagnostics("com.tencent.mm", listOf("星巴克", "¥42.50"), baseTime).reason)
     }
 }

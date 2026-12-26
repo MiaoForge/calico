@@ -165,6 +165,7 @@ fun captureSourceDisplayNameZh(rawSource: String): String {
         CaptureSource.WECHAT_NOTIFICATION -> "微信支付"
         CaptureSource.WECHAT_ACCESSIBILITY -> "微信支付页"
         CaptureSource.ALIPAY_NOTIFICATION -> "支付宝"
+        CaptureSource.ALIPAY_ACCESSIBILITY -> "支付宝支付页"
         CaptureSource.BANK_NOTIFICATION -> "银行通知"
         CaptureSource.BANK_SMS -> "银行短信"
         CaptureSource.EMAIL_BILL -> "邮件账单"

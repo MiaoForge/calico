@@ -1,5 +1,6 @@
 package com.calicoledger.capture.base
 
+import android.util.Log
 import com.calicoledger.core.model.RawCaptureEvent
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -22,10 +23,26 @@ class CaptureEventBus @Inject constructor() {
     val events: SharedFlow<RawCaptureEvent> = _events.asSharedFlow()
 
     suspend fun emit(event: RawCaptureEvent) {
+        logEmit(event, ok = true)
         _events.emit(event)
     }
 
-    fun tryEmit(event: RawCaptureEvent): Boolean = _events.tryEmit(event)
+    fun tryEmit(event: RawCaptureEvent): Boolean {
+        val ok = _events.tryEmit(event)
+        logEmit(event, ok = ok)
+        return ok
+    }
+
+    private fun logEmit(event: RawCaptureEvent, ok: Boolean) {
+        // Privacy-safe metadata only; never log event.rawText or event.title.
+        runCatching {
+            Log.d(LOG_TAG, "bus emit source=${event.source.name} id=${event.id} ok=$ok")
+        }
+    }
+
+    private companion object {
+        const val LOG_TAG = "CalicoCapture"
+    }
 }
 
 @EntryPoint

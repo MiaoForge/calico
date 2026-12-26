@@ -1,6 +1,7 @@
 package com.calicoledger.capture.privileged
 
 import android.accessibilityservice.AccessibilityService
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.calicoledger.capture.base.CaptureEventBusEntryPoint
@@ -13,22 +14,40 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val currentEvent = event ?: return
         val pkgName = currentEvent.packageName?.toString() ?: return
-        if (pkgName != WeChatPaymentNodeExtractor.WECHAT_PACKAGE) return
+        if (pkgName !in WeChatPaymentNodeExtractor.PACKAGE_SOURCE_MAP) return
 
-        val rootNode = rootInActiveWindow ?: return
         val collectedTexts = mutableListOf<String>()
-        try {
-            collectNodeTexts(rootNode, collectedTexts, depth = 0)
-        } finally {
-            // Do not retain references to window nodes outside this callback.
+        rootInActiveWindow?.let { root ->
+            collectNodeTexts(root, collectedTexts, depth = 0)
+        }
+        if (collectedTexts.isEmpty()) {
+            currentEvent.source?.let { sourceNode ->
+                collectNodeTexts(sourceNode, collectedTexts, depth = 0)
+            }
+        }
+        // Fallback across interactive windows for floating payment overlays/dialogs.
+        if (collectedTexts.isEmpty()) {
+            windows?.forEach { window ->
+                val root = window.root ?: return@forEach
+                if (root.packageName?.toString() == pkgName) {
+                    collectNodeTexts(root, collectedTexts, depth = 0)
+                }
+            }
         }
 
-        val capturedEvent = extractor.extract(
+        val diagnostic = extractor.extractWithDiagnostics(
             packageName = pkgName,
             nodeTexts = collectedTexts,
             timestampEpochMs = System.currentTimeMillis(),
-        ) ?: return
+        )
+        // Log strictly structured metadata only; never log raw screen or chat text.
+        Log.d(
+            LOG_TAG,
+            "a11y pkg=$pkgName nodes=${diagnostic.rawNodeCount} reason=${diagnostic.reason} " +
+                "pay=${diagnostic.hasPaymentMarker} amt=${diagnostic.hasAmountMarker}",
+        )
 
+        val capturedEvent = diagnostic.event ?: return
         val eventBus = runCatching {
             EntryPointAccessors.fromApplication(
                 applicationContext,
@@ -60,7 +79,8 @@ class WeChatPaymentAccessibilityService : AccessibilityService() {
     }
 
     companion object {
-        private const val MAX_TREE_DEPTH = 14
-        private const val MAX_COLLECTED_NODES = 80
+        private const val LOG_TAG = "CalicoCapture"
+        private const val MAX_TREE_DEPTH = 30
+        private const val MAX_COLLECTED_NODES = 180
     }
 }

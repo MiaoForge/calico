@@ -574,7 +574,7 @@ private fun TransactionRow(
     val primarySource = transaction.mergedSources.first()
     val sourceColor = when (primarySource) {
         CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> colors.wechatPay
-        CaptureSource.ALIPAY_NOTIFICATION -> colors.alipay
+        CaptureSource.ALIPAY_NOTIFICATION, CaptureSource.ALIPAY_ACCESSIBILITY -> colors.alipay
         else -> colors.primary
     }
     val formattedTime = remember(transaction.timestampEpochMs) {

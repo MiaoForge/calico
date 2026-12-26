@@ -225,7 +225,9 @@ class CaptureIngestionManager @Inject constructor(
             CaptureSource.BANK_NOTIFICATION,
             -> CaptureChannelType.NOTIFICATION in enabled
 
-            CaptureSource.WECHAT_ACCESSIBILITY -> CaptureChannelType.ACCESSIBILITY in enabled
+            CaptureSource.WECHAT_ACCESSIBILITY,
+            CaptureSource.ALIPAY_ACCESSIBILITY,
+            -> CaptureChannelType.ACCESSIBILITY in enabled
             CaptureSource.BANK_SMS -> CaptureChannelType.BANK_SMS in enabled
             CaptureSource.EMAIL_BILL -> CaptureChannelType.EMAIL_BILL in enabled
             CaptureSource.CSV_IMPORT -> CaptureChannelType.CSV_IMPORT in enabled
