@@ -31,8 +31,10 @@ class ExternalBillCsvParser(
     private val zoneId: ZoneId = ZoneId.of("Asia/Shanghai"),
     private val defaultConfirmed: Boolean = true,
 ) {
-    fun parse(csvContent: String): ExternalBillImportResult {
-        val rows = Rfc4180Csv.parseRows(csvContent)
+    fun parse(csvContent: String): ExternalBillImportResult =
+        parseRows(Rfc4180Csv.parseRows(csvContent))
+
+    fun parseRows(rows: List<List<String>>): ExternalBillImportResult {
         val headerMatch = findHeaderRow(rows)
             ?: return ExternalBillImportResult(
                 billType = ExternalBillType.UNKNOWN,
@@ -41,7 +43,7 @@ class ExternalBillCsvParser(
                 errors = listOf(
                     CsvRowError(
                         rowNumber = 1,
-                        message = "Unrecognized WeChat Pay or Alipay CSV header",
+                        message = "Unrecognized WeChat Pay or Alipay bill header",
                     ),
                 ),
             )
@@ -162,7 +164,7 @@ class ExternalBillCsvParser(
         val note = listOf(itemDesc.takeIf { it.isNotEmpty() && it != merchant }, cell("备注").takeIf { it.isNotEmpty() })
             .filterNotNull()
             .distinct()
-            .joinToString(" · ")
+            .joinToString("，")
             .ifEmpty { null }
 
         return RowOutcome.Parsed(
@@ -186,10 +188,22 @@ class ExternalBillCsvParser(
     }
 
     private fun parseTimestampMs(raw: String): Long? {
-        if (raw.isBlank()) return null
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        // Excel numeric serial date (days since 1899-12-30T00:00:00, e.g. WeChat Pay .xlsx exports).
+        val serial = trimmed.toDoubleOrNull()
+        if (serial != null && serial.isFinite() && serial in 25_569.0..73_050.0) {
+            return runCatching {
+                LocalDateTime.of(1899, 12, 30, 0, 0)
+                    .plusSeconds(Math.round(serial * 86_400.0))
+                    .atZone(zoneId)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull()
+        }
         for (formatter in DATE_TIME_FORMATTERS) {
             val parsed = runCatching {
-                LocalDateTime.parse(raw.trim(), formatter)
+                LocalDateTime.parse(trimmed, formatter)
                     .atZone(zoneId)
                     .toInstant()
                     .toEpochMilli()
@@ -266,12 +280,12 @@ class ExternalBillCsvParser(
         )
 
         private val CATEGORY_RULES: List<Pair<TransactionCategory, List<String>>> = listOf(
-            TransactionCategory.FOOD to listOf("餐饮", "美食", "咖啡", "奶茶", "星巴克", "瑞幸", "麦当劳", "肯德基", "美团", "饿了么"),
-            TransactionCategory.TRANSPORT to listOf("交通", "出行", "地铁", "滴滴", "打车", "高铁", "12306", "公交", "停车", "八达通"),
+            TransactionCategory.FOOD to listOf("餐饮美食", "餐饮", "美食", "咖啡", "奶茶", "星巴克", "瑞幸", "麦当劳", "肯德基", "美团", "饿了么"),
+            TransactionCategory.TRANSPORT to listOf("交通出行", "爱车养车", "交通", "出行", "地铁", "滴滴", "打车", "高铁", "12306", "公交", "停车", "八达通"),
             TransactionCategory.SHOPPING to listOf("购物", "服饰", "数码", "淘宝", "天猫", "京东", "拼多多", "优衣库", "apple"),
-            TransactionCategory.DAILY to listOf("日用", "超市", "便利店", "盒马", "山姆", "水电", "充值", "话费", "物业"),
-            TransactionCategory.ENTERTAINMENT to listOf("娱乐", "游戏", "电影", "订阅", "音乐", "视频", "steam", "netflix", "spotify"),
-            TransactionCategory.HOUSING to listOf("居住", "房租", "酒店", "民宿", "宜家"),
+            TransactionCategory.DAILY to listOf("日用百货", "公共服务", "充值缴费", "日用", "超市", "便利店", "盒马", "山姆", "水电", "充值", "话费", "物业"),
+            TransactionCategory.ENTERTAINMENT to listOf("文化休闲", "娱乐", "游戏", "电影", "订阅", "音乐", "视频", "steam", "netflix", "spotify"),
+            TransactionCategory.HOUSING to listOf("家居家装", "酒店旅游", "居住", "房租", "酒店", "民宿", "宜家"),
             TransactionCategory.MEDICAL to listOf("医疗", "健康", "医院", "药店", "诊所"),
             TransactionCategory.EDUCATION to listOf("教育", "学习", "课程", "图书", "书店"),
         )

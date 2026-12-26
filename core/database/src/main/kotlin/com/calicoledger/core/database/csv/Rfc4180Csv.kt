@@ -18,7 +18,7 @@ internal object Rfc4180Csv {
     fun formatRow(fields: List<String>): String = fields.joinToString(",") { escape(it) }
 
     fun parseRows(rawCsv: String): List<List<String>> {
-        val content = rawCsv.removePrefix(UTF8_BOM.toString())
+        val content = rawCsv.trimStart(UTF8_BOM)
         if (content.isEmpty()) return emptyList()
 
         val rows = mutableListOf<List<String>>()

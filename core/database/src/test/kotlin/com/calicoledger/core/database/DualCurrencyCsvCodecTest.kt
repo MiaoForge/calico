@@ -81,11 +81,18 @@ class DualCurrencyCsvCodecTest {
         // Verify JPY exports without decimal fraction.
         assertTrue(csv.contains(",1280,JPY,0.0472,60.42,CNY,"))
 
-        // Import with UTF-8 BOM prepended.
+        // Import with UTF-8 BOM prepended (including double-BOM edge case).
         val imported = codec.import("\uFEFF$csv")
         assertEquals(0, imported.skippedRows)
         assertTrue(imported.errors.isEmpty())
         assertEquals(transactions, imported.transactions)
+
+        // Quoted BOM on first header column must also round-trip cleanly.
+        val quotedBomCsv = "\"\uFEFFid\"" + csv.removePrefix("id")
+        val quotedImported = codec.import(quotedBomCsv)
+        assertEquals(0, quotedImported.skippedRows)
+        assertTrue(quotedImported.errors.isEmpty())
+        assertEquals(transactions, quotedImported.transactions)
     }
 
     @Test

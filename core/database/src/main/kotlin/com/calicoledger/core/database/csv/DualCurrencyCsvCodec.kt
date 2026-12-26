@@ -49,7 +49,7 @@ class DualCurrencyCsvCodec {
     }
 
     fun import(csvContent: String): CsvImportResult {
-        val rows = Rfc4180Csv.parseRows(csvContent)
+        val rows = Rfc4180Csv.parseRows(csvContent.trimStart('\uFEFF'))
         if (rows.isEmpty()) {
             return CsvImportResult(
                 transactions = emptyList(),
@@ -59,7 +59,7 @@ class DualCurrencyCsvCodec {
         }
 
         val headerIndexByName = rows.first()
-            .mapIndexed { index, name -> name.trim().lowercase() to index }
+            .mapIndexed { index, name -> name.trimStart('\uFEFF').trim().lowercase() to index }
             .toMap()
 
         val missingColumns = REQUIRED_HEADERS.filter { it !in headerIndexByName }
