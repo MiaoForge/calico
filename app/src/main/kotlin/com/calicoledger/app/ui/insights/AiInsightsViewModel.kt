@@ -3,6 +3,7 @@ package com.calicoledger.app.ui.insights
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.core.ai.AiInsightsEngine
 import com.calicoledger.core.ai.LocalInsightsCalculator
 import com.calicoledger.core.database.entity.toInsightEntity
@@ -82,6 +83,7 @@ class AiInsightsViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val aiInsightsEngine: AiInsightsEngine,
     private val localCalculator: LocalInsightsCalculator,
+    private val toastManager: CalicoToastManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AiNotesUiState())
@@ -198,6 +200,11 @@ class AiInsightsViewModel @Inject constructor(
                     isRefreshing = false,
                 )
             }
+            if (result.usedAi) {
+                toastManager.showSuccess("AI 月报已更新")
+            } else {
+                toastManager.showInfo("AI 未开启或连接超时，已使用本地统计更新")
+            }
         }
     }
 
@@ -226,6 +233,9 @@ class AiInsightsViewModel @Inject constructor(
                     latestAnswerUsedAi = result.usedAi,
                     isAnswering = false,
                 )
+            }
+            if (prefs.aiConfig.enabled && !result.usedAi) {
+                toastManager.showWarning("AI 响应超时，已基于本地账单作答")
             }
         }
     }

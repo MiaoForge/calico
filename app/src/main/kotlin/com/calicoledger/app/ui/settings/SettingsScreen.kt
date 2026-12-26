@@ -22,10 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CurrencyExchange
+import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Info
@@ -94,6 +96,8 @@ fun SettingsScreen(
     onSaveAiSettings: () -> Unit,
     onClearApiKey: () -> Unit,
     onTestConnection: () -> Unit,
+    onRemoveMerchantCategoryRule: (String) -> Unit,
+    onClearMerchantCategoryRules: () -> Unit,
     onRefreshAlertPermissions: () -> Unit,
     onToggleBannerAlert: (Boolean) -> Unit,
     onToggleFloatingConfirm: (Boolean) -> Unit,
@@ -124,6 +128,7 @@ fun SettingsScreen(
     onExportFailed: () -> Unit,
     onImportBillBytes: (ByteArray) -> Unit,
     onImportFailed: () -> Unit,
+    onClearAllLedgerData: () -> Unit,
     onReplayOnboarding: () -> Unit,
     onDebugSimulateCapture: () -> Unit,
     onDebugSimulateDedup: () -> Unit,
@@ -142,8 +147,10 @@ fun SettingsScreen(
     var showFxRatesSheet by remember { mutableStateOf(false) }
     var editingRate by remember { mutableStateOf<CurrencyRate?>(null) }
     var showAiSheet by remember { mutableStateOf(false) }
+    var showMerchantRulesSheet by remember { mutableStateOf(false) }
     var showAlertSheet by remember { mutableStateOf(false) }
     var showPermissionsSheet by remember { mutableStateOf(false) }
+    var showClearLedgerDialog by remember { mutableStateOf(false) }
     var showUpdateSheet by remember { mutableStateOf(false) }
     var showDiagLogSheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -368,6 +375,14 @@ fun SettingsScreen(
                     value = if (state.aiEnabled) "已开启" else "未开启",
                     onClick = { showAiSheet = true },
                 )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.Bookmarks,
+                    tint = Color(0xFF8B5CF6),
+                    title = "分类记忆规则",
+                    value = if (state.merchantCategoryRules.isEmpty()) "暂无" else "已记忆 ${state.merchantCategoryRules.size} 条",
+                    onClick = { showMerchantRulesSheet = true },
+                )
             }
 
             // Group 3: 数据与备份
@@ -386,6 +401,16 @@ fun SettingsScreen(
                     title = "导入账单 (CSV / XLSX)",
                     value = "",
                     onClick = { importBillLauncher.launch(arrayOf("*/*")) },
+                )
+                MenuDivider()
+                SettingsMenuRow(
+                    icon = Icons.Rounded.DeleteForever,
+                    tint = colors.alert,
+                    title = "清空本地账单",
+                    titleColor = colors.alert,
+                    value = "",
+                    showChevron = false,
+                    onClick = { showClearLedgerDialog = true },
                 )
             }
 
@@ -517,6 +542,26 @@ fun SettingsScreen(
         )
     }
 
+    if (showMerchantRulesSheet) {
+        MerchantCategoryRulesBottomSheet(
+            rules = state.merchantCategoryRules,
+            onDeleteRule = onRemoveMerchantCategoryRule,
+            onClearAll = onClearMerchantCategoryRules,
+            onClose = { showMerchantRulesSheet = false },
+        )
+    }
+
+    if (showClearLedgerDialog) {
+        ClearAllLedgerDataDialog(
+            transactionCount = state.transactionCount,
+            onConfirm = {
+                showClearLedgerDialog = false
+                onClearAllLedgerData()
+            },
+            onDismiss = { showClearLedgerDialog = false },
+        )
+    }
+
     if (showPermissionsSheet) {
         CapturePermissionsBottomSheet(
             captureState = captureState,
@@ -618,6 +663,7 @@ private fun SettingsMenuRow(
     tint: Color,
     title: String,
     value: String,
+    titleColor: Color? = null,
     valueColor: Color? = null,
     showChevron: Boolean = true,
     onClick: () -> Unit,
@@ -649,7 +695,7 @@ private fun SettingsMenuRow(
             text = title,
             fontSize = 13.5.sp,
             fontWeight = FontWeight.Medium,
-            color = colors.textPrimary,
+            color = titleColor ?: colors.textPrimary,
             modifier = Modifier.weight(1f),
         )
         if (value.isNotEmpty()) {

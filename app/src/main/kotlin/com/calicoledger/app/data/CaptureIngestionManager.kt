@@ -341,9 +341,19 @@ class CaptureIngestionManager @Inject constructor(
             }
 
             is CapturePipelineResult.Captured -> {
-                val (targetTxn, status, isMerged) = when (val dedup = result.deduplicationResult) {
+                val (rawTargetTxn, status, isMerged) = when (val dedup = result.deduplicationResult) {
                     is DeduplicationResult.Unique -> Triple(dedup.transaction, CaptureLogStatus.CAPTURED, false)
                     is DeduplicationResult.Merged -> Triple(dedup.mergedTransaction, CaptureLogStatus.MERGED, true)
+                }
+                val matchedCategory = if (!isMerged || !rawTargetTxn.isConfirmed) {
+                    MerchantCategoryRuleMatcher.match(rawTargetTxn.merchant, prefs.merchantCategoryRules)
+                } else {
+                    null
+                }
+                val targetTxn = if (matchedCategory != null) {
+                    rawTargetTxn.copy(category = matchedCategory)
+                } else {
+                    rawTargetTxn
                 }
                 val elapsedMs = System.currentTimeMillis() - startMs
                 diagRecorder.record(

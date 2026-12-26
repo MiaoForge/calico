@@ -12,10 +12,13 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.ai.AiEndpointConfig
 import com.calicoledger.core.model.CurrencyCode
+import com.calicoledger.core.model.TransactionCategory
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -45,6 +48,7 @@ data class UserPreferences(
     val floatingConfirmEnabled: Boolean = true,
     val includeRcUpdates: Boolean = false,
     val diagLoggingEnabled: Boolean = true,
+    val merchantCategoryRules: Map<String, TransactionCategory> = emptyMap(),
 ) {
     companion object {
         const val DEFAULT_MONTHLY_BUDGET_MINOR: Long = 800_000L
@@ -85,6 +89,7 @@ class UserPreferencesRepository @Inject constructor(
         val floatingConfirmEnabled = prefs[KEY_FLOATING_CONFIRM_ENABLED] ?: true
         val includeRcUpdates = prefs[KEY_INCLUDE_RC_UPDATES] ?: false
         val diagLoggingEnabled = prefs[KEY_DIAG_LOGGING_ENABLED] ?: true
+        val merchantCategoryRules = decodeMerchantRules(prefs[KEY_MERCHANT_CATEGORY_RULES_JSON])
 
         UserPreferences(
             primaryCurrency = primary,
@@ -102,6 +107,7 @@ class UserPreferencesRepository @Inject constructor(
             floatingConfirmEnabled = floatingConfirmEnabled,
             includeRcUpdates = includeRcUpdates,
             diagLoggingEnabled = diagLoggingEnabled,
+            merchantCategoryRules = merchantCategoryRules,
         )
     }
 
@@ -160,7 +166,54 @@ class UserPreferencesRepository @Inject constructor(
         context.userPrefsDataStore.edit { it[KEY_DIAG_LOGGING_ENABLED] = enabled }
     }
 
+    suspend fun setMerchantCategoryRule(merchant: String, category: TransactionCategory) {
+        if (MerchantCategoryRuleMatcher.normalizeKey(merchant) == null) return
+        context.userPrefsDataStore.edit { prefs ->
+            val current = decodeMerchantRules(prefs[KEY_MERCHANT_CATEGORY_RULES_JSON])
+            val updated = MerchantCategoryRuleMatcher.remember(current, merchant, category)
+            prefs[KEY_MERCHANT_CATEGORY_RULES_JSON] = encodeMerchantRules(updated)
+        }
+    }
+
+    suspend fun removeMerchantCategoryRule(normalizedKey: String) {
+        context.userPrefsDataStore.edit { prefs ->
+            val current = decodeMerchantRules(prefs[KEY_MERCHANT_CATEGORY_RULES_JSON])
+            if (normalizedKey !in current) return@edit
+            val updated = LinkedHashMap(current).apply { remove(normalizedKey) }
+            prefs[KEY_MERCHANT_CATEGORY_RULES_JSON] = encodeMerchantRules(updated)
+        }
+    }
+
+    suspend fun clearMerchantCategoryRules() {
+        context.userPrefsDataStore.edit { prefs ->
+            prefs.remove(KEY_MERCHANT_CATEGORY_RULES_JSON)
+        }
+    }
+
+    private fun decodeMerchantRules(rawJson: String?): Map<String, TransactionCategory> {
+        if (rawJson.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val rawMap = rulesJson.decodeFromString<Map<String, String>>(rawJson)
+            val result = LinkedHashMap<String, TransactionCategory>(rawMap.size)
+            rawMap.forEach { (key, catName) ->
+                val cleanKey = key.trim().lowercase()
+                val category = TransactionCategory.entries.firstOrNull { it.name == catName }
+                if (cleanKey.isNotEmpty() && category != null) {
+                    result[cleanKey] = category
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeMerchantRules(rules: Map<String, TransactionCategory>): String {
+        val rawMap = LinkedHashMap<String, String>(rules.size)
+        rules.forEach { (key, category) -> rawMap[key] = category.name }
+        return rulesJson.encodeToString(rawMap)
+    }
+
     companion object {
+        private val rulesJson = Json { ignoreUnknownKeys = true }
         private val KEY_PRIMARY_CURRENCY = stringPreferencesKey("primary_currency")
         private val KEY_SECONDARY_CURRENCY = stringPreferencesKey("secondary_currency")
         private val KEY_MONTHLY_BUDGET_MINOR = longPreferencesKey("monthly_budget_minor")
@@ -174,5 +227,6 @@ class UserPreferencesRepository @Inject constructor(
         private val KEY_FLOATING_CONFIRM_ENABLED = booleanPreferencesKey("floating_confirm_enabled")
         private val KEY_INCLUDE_RC_UPDATES = booleanPreferencesKey("include_rc_updates")
         private val KEY_DIAG_LOGGING_ENABLED = booleanPreferencesKey("diag_logging_enabled")
+        private val KEY_MERCHANT_CATEGORY_RULES_JSON = stringPreferencesKey("merchant_category_rules_json")
     }
 }

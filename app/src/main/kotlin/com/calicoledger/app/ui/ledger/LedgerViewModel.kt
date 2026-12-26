@@ -216,6 +216,11 @@ class LedgerViewModel @Inject constructor(
                 )
             }
             ledgerRepository.confirmTransaction(transactionId)
+            val ruleMerchant = cleanMerchant
+                ?: uiState.value.pendingTransactions.firstOrNull { it.id == transactionId }?.merchant
+            if (!ruleMerchant.isNullOrBlank()) {
+                preferencesRepository.setMerchantCategoryRule(ruleMerchant, category)
+            }
             ingestionManager.cancelAlerts(transactionId)
             closePendingSheet()
             toastManager.showSuccess("已确认入账")
@@ -262,6 +267,11 @@ class LedgerViewModel @Inject constructor(
                     category = category,
                     note = note?.trim()?.takeIf { it.isNotEmpty() },
                 )
+            }
+            val ruleMerchant = cleanMerchant
+                ?: uiState.value.selectedDetailTransaction?.takeIf { it.id == transactionId }?.merchant
+            if (!ruleMerchant.isNullOrBlank()) {
+                preferencesRepository.setMerchantCategoryRule(ruleMerchant, category)
             }
             closeDetail()
             toastManager.showSuccess("账单详情已更新")
@@ -310,6 +320,7 @@ class LedgerViewModel @Inject constructor(
         )
         viewModelScope.launch {
             ledgerRepository.saveTransaction(txn)
+            preferencesRepository.setMerchantCategoryRule(cleanMerchant, category)
             closeManualAdd()
             toastManager.showSuccess("已记入账本")
         }

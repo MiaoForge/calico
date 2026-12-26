@@ -43,4 +43,5 @@ interface LedgerRepository {
     fun observeRecentCaptureLogs(limit: Int = 50): Flow<List<CaptureLogEntity>>
     suspend fun recordCaptureLog(log: CaptureLogEntity)
     suspend fun clearCaptureLogs()
+    suspend fun clearAllLedgerData()
 }

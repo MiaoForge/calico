@@ -295,10 +295,13 @@ class CaptureCenterViewModel @Inject constructor(
     fun importBillBytes(bytes: ByteArray) {
         viewModelScope.launch {
             val summary = csvImportHelper.importBillBytes(bytes)
-            if (summary.importedCount > 0) {
-                toastManager.showSuccess("已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）")
-            } else {
-                toastManager.showWarning(summary.errorSummary ?: "未导入任何有效记录")
+            when {
+                summary.importedCount == 0 && summary.mergedCount == 0 && summary.duplicateCount > 0 ->
+                    toastManager.showInfo(summary.toUserMessage())
+                summary.importedCount > 0 || summary.mergedCount > 0 ->
+                    toastManager.showSuccess(summary.toUserMessage())
+                else ->
+                    toastManager.showWarning(summary.toUserMessage())
             }
         }
     }

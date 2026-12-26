@@ -16,4 +16,7 @@ interface AiInsightDao {
 
     @Upsert
     suspend fun upsert(entity: AiInsightEntity)
+
+    @Query("DELETE FROM ai_insights")
+    suspend fun deleteAll()
 }

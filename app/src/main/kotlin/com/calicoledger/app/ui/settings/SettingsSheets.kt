@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.ImageSearch
 import androidx.compose.material.icons.rounded.Notifications
@@ -78,6 +79,7 @@ import com.calicoledger.app.BuildConfig
 import com.calicoledger.app.ui.capture.CaptureCenterUiState
 import com.calicoledger.app.ui.components.CalicoSwitch
 import com.calicoledger.app.ui.components.CaptureChannelStatusCalculator
+import com.calicoledger.app.ui.components.CategoryIconBadge
 import com.calicoledger.app.ui.components.ChannelPermissionGuideDialog
 import com.calicoledger.app.ui.components.RestrictedSettingsGuideDialog
 import com.calicoledger.app.ui.components.findActivity
@@ -87,6 +89,7 @@ import com.calicoledger.app.update.UpdateDownloadState
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.model.CurrencyRate
+import com.calicoledger.core.model.TransactionCategory
 import java.math.BigDecimal
 import java.math.RoundingMode
 
@@ -1478,6 +1481,180 @@ private fun AlertOptionCard(
             onCheckedChange = onCheckedChange,
         )
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MerchantCategoryRulesBottomSheet(
+    rules: Map<String, TransactionCategory>,
+    onDeleteRule: (String) -> Unit,
+    onClearAll: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val colors = CalicoTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sortedEntries = remember(rules) { rules.entries.toList().asReversed() }
+
+    ModalBottomSheet(
+        onDismissRequest = onClose,
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("分类记忆规则", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = colors.textMuted)
+                }
+            }
+            Text(
+                text = "确认或编辑账单时会自动记住商户偏好分类，下次自动抓账或导入账单时直接应用（最多保留 500 条）。",
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = colors.textSecondary,
+            )
+
+            if (sortedEntries.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(110.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(colors.canvas),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("暂无已记忆的商户分类规则", fontSize = 12.5.sp, color = colors.textMuted)
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(colors.canvas)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    sortedEntries.forEachIndexed { index, (merchantKey, category) ->
+                        if (index > 0) {
+                            HorizontalDivider(color = colors.borderHairline.copy(alpha = 0.7f))
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            CategoryIconBadge(
+                                category = category,
+                                size = 32.dp,
+                                iconSize = 16.dp,
+                                cornerRadius = 10.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = merchantKey,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = category.displayNameZh,
+                                    fontSize = 10.5.sp,
+                                    color = colors.textMuted,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onDeleteRule(merchantKey) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = "删除规则",
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = onClearAll,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.surfaceMuted,
+                        contentColor = colors.alert,
+                    ),
+                    shape = CircleShape,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp),
+                ) {
+                    Text("一键清空规则", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ClearAllLedgerDataDialog(
+    transactionCount: Int,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = CalicoTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = {
+            Text(
+                text = "清空所有本地账单？",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.alert,
+            )
+        },
+        text = {
+            Text(
+                text = "当前共有 $transactionCount 笔本地账单。清空后将一并移除捕获记录与月度分析缓存，操作不可撤销，建议先导出双币 CSV 备份。参考汇率与偏好设置将会保留。",
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                color = colors.textSecondary,
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.alert,
+                    contentColor = Color.White,
+                ),
+                shape = CircleShape,
+            ) {
+                Text("确认清空")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = colors.textSecondary)
+            }
+        },
+    )
 }
 
 @Composable

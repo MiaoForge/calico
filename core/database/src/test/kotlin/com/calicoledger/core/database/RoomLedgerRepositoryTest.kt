@@ -85,6 +85,10 @@ class RoomLedgerRepositoryTest {
             items.value = items.value - id
             return 1
         }
+
+        override suspend fun deleteAll() {
+            items.value = emptyMap()
+        }
     }
 
     private class FakeCurrencyRateDao : CurrencyRateDao {
@@ -114,6 +118,10 @@ class RoomLedgerRepositoryTest {
 
         override suspend fun upsert(entity: AiInsightEntity) {
             items.value = items.value + (entity.monthKey to entity)
+        }
+
+        override suspend fun deleteAll() {
+            items.value = emptyMap()
         }
     }
 
@@ -228,5 +236,36 @@ class RoomLedgerRepositoryTest {
         assertEquals(2, repository.observeAllTransactions().first().size)
         assertEquals(3, repository.observeRecentCaptureLogs(limit = 10).first().size)
         assertTrue("Expected multi-step mutations to execute inside TransactionRunner", transactionCount >= 4)
+    }
+
+    @Test
+    fun clearAllLedgerDataClearsTransactionsLogsAndInsightsButKeepsRates() = runTest {
+        repository.ensureDefaultRatesSeeded(nowEpochMs = 1_000L)
+        repository.saveTransaction(samplePendingTx("t-1"))
+        repository.recordCaptureLog(
+            CaptureLogEntity(
+                id = "log-1",
+                source = CaptureSource.BANK_SMS.name,
+                sanitizedPreview = "尾号****3319消费HK$ 68.00",
+                status = CaptureLogStatus.CAPTURED.name,
+                linkedTransactionId = "t-1",
+                timestampEpochMs = 1_000L,
+            ),
+        )
+        repository.saveAiInsight(
+            AiInsightEntity(
+                monthKey = "2026-12",
+                summaryText = "本月支出平稳",
+                monthlyReportJson = null,
+                updatedAtEpochMs = 1_000L,
+            ),
+        )
+
+        repository.clearAllLedgerData()
+
+        assertTrue(repository.observeAllTransactions().first().isEmpty())
+        assertTrue(repository.observeRecentCaptureLogs(limit = 10).first().isEmpty())
+        assertNull(repository.getAiInsight("2026-12"))
+        assertEquals(4, repository.getCurrencyRates().size)
     }
 }

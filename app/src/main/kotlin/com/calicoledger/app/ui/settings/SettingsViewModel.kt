@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import com.calicoledger.app.BuildConfig
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
 import com.calicoledger.app.alert.FloatingConfirmPresenter
+import com.calicoledger.app.data.CaptureIngestionManager
 import com.calicoledger.app.data.CsvImportHelper
 import com.calicoledger.app.update.AppUpdateManager
 import com.calicoledger.app.update.UpdateCandidate
@@ -34,6 +35,7 @@ import com.calicoledger.core.database.repository.LedgerRepository
 import com.calicoledger.core.model.CurrencyCode
 import com.calicoledger.core.model.CurrencyRate
 import com.calicoledger.core.model.MoneyAmount
+import com.calicoledger.core.model.TransactionCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,6 +78,7 @@ data class SettingsUiState(
     val diagLoggingEnabled: Boolean = true,
     val diagLogCount: Int = 0,
     val diagLogPreviewLines: List<String> = emptyList(),
+    val merchantCategoryRules: Map<String, TransactionCategory> = emptyMap(),
 )
 
 @HiltViewModel
@@ -92,6 +95,7 @@ class SettingsViewModel @Inject constructor(
     private val floatingConfirmPresenter: FloatingConfirmPresenter,
     private val appUpdateManager: AppUpdateManager,
     private val diagRecorder: CaptureDiagRecorder,
+    private val ingestionManager: CaptureIngestionManager,
     private val toastManager: CalicoToastManager,
 ) : ViewModel() {
 
@@ -128,6 +132,7 @@ class SettingsViewModel @Inject constructor(
                         floatingConfirmEnabled = prefs.floatingConfirmEnabled,
                         includeRcUpdates = prefs.includeRcUpdates,
                         diagLoggingEnabled = prefs.diagLoggingEnabled,
+                        merchantCategoryRules = prefs.merchantCategoryRules,
                     )
                 }
             }
@@ -333,11 +338,36 @@ class SettingsViewModel @Inject constructor(
     fun importBillBytes(bytes: ByteArray) {
         viewModelScope.launch {
             val summary = csvImportHelper.importBillBytes(bytes)
-            if (summary.importedCount > 0) {
-                toastManager.showSuccess("已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）")
-            } else {
-                toastManager.showWarning(summary.errorSummary ?: "未导入任何有效记录")
+            when {
+                summary.importedCount == 0 && summary.mergedCount == 0 && summary.duplicateCount > 0 ->
+                    toastManager.showInfo(summary.toUserMessage())
+                summary.importedCount > 0 || summary.mergedCount > 0 ->
+                    toastManager.showSuccess(summary.toUserMessage())
+                else ->
+                    toastManager.showWarning(summary.toUserMessage())
             }
+        }
+    }
+
+    fun removeMerchantCategoryRule(normalizedKey: String) {
+        viewModelScope.launch {
+            preferencesRepository.removeMerchantCategoryRule(normalizedKey)
+            toastManager.showInfo("已删除该条分类记忆")
+        }
+    }
+
+    fun clearMerchantCategoryRules() {
+        viewModelScope.launch {
+            preferencesRepository.clearMerchantCategoryRules()
+            toastManager.showInfo("已清空分类记忆规则")
+        }
+    }
+
+    fun clearAllLedgerData() {
+        viewModelScope.launch {
+            ledgerRepository.clearAllLedgerData()
+            ingestionManager.clearPendingPreview()
+            toastManager.showInfo("已清空所有本地账单")
         }
     }
 

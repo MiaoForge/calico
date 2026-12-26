@@ -151,4 +151,12 @@ class RoomLedgerRepository @Inject constructor(
     override suspend fun clearCaptureLogs() {
         captureLogDao.clearAll()
     }
+
+    override suspend fun clearAllLedgerData() {
+        transactionRunner.runInTransaction {
+            transactionDao.deleteAll()
+            captureLogDao.clearAll()
+            aiInsightDao.deleteAll()
+        }
+    }
 }
