@@ -85,7 +85,6 @@ fun CaptureCenterScreen(
     onImportBillBytes: (ByteArray) -> Unit,
     onImportFailed: () -> Unit,
     onClearLogs: () -> Unit,
-    onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CalicoTheme.colors
@@ -207,22 +206,6 @@ fun CaptureCenterScreen(
                 { billOpenLauncher.launch(arrayOf("*/*")) },
                 Modifier.weight(1f),
             )
-        }
-
-        state.statusMessage?.let { message ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.primary.copy(alpha = 0.12f))
-                    .clickable(onClick = onDismissStatus)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(message, fontSize = 11.sp, color = colors.primaryAccent, modifier = Modifier.weight(1f))
-                Text("知道了", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.primary)
-            }
         }
 
         // Card 1: Pending Confirmations (compact when empty, bounded scrollable when populated)

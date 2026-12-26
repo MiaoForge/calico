@@ -8,6 +8,7 @@ import com.calicoledger.app.data.CaptureIngestionManager
 import com.calicoledger.app.data.CsvImportHelper
 import com.calicoledger.app.data.SimulationScenario
 import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
@@ -41,7 +42,6 @@ data class CaptureCenterUiState(
     val smsDeniedPermanently: Boolean = false,
     val showScreenshotDeniedDialog: Boolean = false,
     val screenshotDeniedPermanently: Boolean = false,
-    val statusMessage: String? = null,
 )
 
 @HiltViewModel
@@ -53,6 +53,7 @@ class CaptureCenterViewModel @Inject constructor(
     private val sanitizer: PiiSanitizer,
     private val emailBillParser: EmailBillParser,
     private val csvImportHelper: CsvImportHelper,
+    private val toastManager: CalicoToastManager,
 ) : ViewModel() {
 
     private var previousGrants: Map<CaptureChannelType, Boolean> = emptyMap()
@@ -89,7 +90,11 @@ class CaptureCenterViewModel @Inject constructor(
         viewModelScope.launch {
             ingestionManager.importNotice.collect { notice ->
                 if (!notice.isNullOrBlank()) {
-                    _uiState.update { it.copy(statusMessage = notice) }
+                    if (notice.contains("未在截图中识别")) {
+                        toastManager.showWarning(notice)
+                    } else {
+                        toastManager.showSuccess(notice)
+                    }
                     ingestionManager.clearImportNotice()
                 }
             }
@@ -99,7 +104,7 @@ class CaptureCenterViewModel @Inject constructor(
     fun importScreenshotUris(uris: List<Uri>) {
         if (uris.isEmpty()) return
         viewModelScope.launch {
-            _uiState.update { it.copy(statusMessage = "正在离线识别截图账单…") }
+            toastManager.showInfo("正在离线识别截图账单…")
             ingestionManager.ingestSharedImages(uris)
         }
     }
@@ -115,9 +120,9 @@ class CaptureCenterViewModel @Inject constructor(
                 it.copy(
                     channels = available,
                     showScreenshotDeniedDialog = false,
-                    statusMessage = "截屏自动识别已开启",
                 )
             }
+            toastManager.showSuccess("截屏自动识别已开启")
         } else {
             refreshPermissions()
             _uiState.update {
@@ -136,14 +141,14 @@ class CaptureCenterViewModel @Inject constructor(
     fun confirmPendingTransaction(transaction: Transaction) {
         viewModelScope.launch {
             ingestionManager.confirmFromBackground(transaction.id, category = null)
-            _uiState.update { it.copy(statusMessage = "已确认入账") }
+            toastManager.showSuccess("已确认入账")
         }
     }
 
     fun dismissPendingTransaction(transaction: Transaction) {
         viewModelScope.launch {
             ingestionManager.dismissFromBackground(transaction.id)
-            _uiState.update { it.copy(statusMessage = "已放过该笔待确认账单") }
+            toastManager.showInfo("已放过该笔待确认账单")
         }
     }
 
@@ -167,9 +172,9 @@ class CaptureCenterViewModel @Inject constructor(
                 it.copy(
                     isStoreCompliant = capabilitiesProvider.isStoreCompliant,
                     channels = available,
-                    statusMessage = "${names}已开启，小三花开始值班啦！",
                 )
             }
+            toastManager.showSuccess("${names}已开启，小三花开始值班啦")
         } else {
             _uiState.update {
                 it.copy(
@@ -191,9 +196,9 @@ class CaptureCenterViewModel @Inject constructor(
                 it.copy(
                     channels = available,
                     showSmsDeniedDialog = false,
-                    statusMessage = "银行动账短信已开启，小三花开始值班啦！",
                 )
             }
+            toastManager.showSuccess("银行动账短信已开启，小三花开始值班啦")
         } else {
             refreshPermissions()
             _uiState.update {
@@ -228,7 +233,7 @@ class CaptureCenterViewModel @Inject constructor(
         capabilitiesProvider.createAppDetailsSettingsIntent()
 
     fun notifySettingsUnavailable() {
-        _uiState.update { it.copy(statusMessage = "当前系统未提供对应设置页，请前往系统设置手动开启") }
+        toastManager.showWarning("当前系统未提供对应设置页，请前往系统设置手动开启")
     }
 
     fun updateSandboxInput(text: String) {
@@ -253,14 +258,10 @@ class CaptureCenterViewModel @Inject constructor(
     fun triggerTestCapture() {
         viewModelScope.launch {
             val preview = ingestionManager.simulateCapture(SimulationScenario.CROSS_CHANNEL_DEDUP)
-            _uiState.update {
-                it.copy(
-                    statusMessage = if (preview != null) {
-                        "已模拟跨渠道去重抓账（合并来源 ${preview.transaction.mergedSources.size} 个）"
-                    } else {
-                        "模拟抓账未产生新记录"
-                    },
-                )
+            if (preview != null) {
+                toastManager.showSuccess("已模拟跨渠道去重抓账（合并来源 ${preview.transaction.mergedSources.size} 个）")
+            } else {
+                toastManager.showWarning("模拟抓账未产生新记录")
             }
         }
     }
@@ -282,15 +283,11 @@ class CaptureCenterViewModel @Inject constructor(
                 timestampEpochMs = System.currentTimeMillis(),
             )
             val captured = ingestionManager.ingestExternalEvents(events)
-            _uiState.update {
-                it.copy(
-                    showEmailImportDialog = false,
-                    statusMessage = if (events.isEmpty()) {
-                        "未在邮件正文中识别到有效消费明细"
-                    } else {
-                        "邮件解析出 ${events.size} 条，成功入库待确认 $captured 笔"
-                    },
-                )
+            _uiState.update { it.copy(showEmailImportDialog = false) }
+            if (events.isEmpty()) {
+                toastManager.showWarning("未在邮件正文中识别到有效消费明细")
+            } else {
+                toastManager.showSuccess("邮件解析出 ${events.size} 条，成功入库待确认 $captured 笔")
             }
         }
     }
@@ -298,34 +295,26 @@ class CaptureCenterViewModel @Inject constructor(
     fun importBillBytes(bytes: ByteArray) {
         viewModelScope.launch {
             val summary = csvImportHelper.importBillBytes(bytes)
-            _uiState.update {
-                it.copy(
-                    statusMessage = if (summary.importedCount > 0) {
-                        "已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）"
-                    } else {
-                        summary.errorSummary ?: "未导入任何有效记录"
-                    },
-                )
+            if (summary.importedCount > 0) {
+                toastManager.showSuccess("已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）")
+            } else {
+                toastManager.showWarning(summary.errorSummary ?: "未导入任何有效记录")
             }
         }
     }
 
     fun notifyImportFailed() {
-        _uiState.update { it.copy(statusMessage = "读取账单文件失败，请重试") }
+        toastManager.showError("读取账单文件失败，请重试")
     }
 
     fun importCsvText(rawCsv: String) {
         importBillBytes(rawCsv.toByteArray(Charsets.UTF_8))
     }
 
-    fun clearStatusMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
-    }
-
     fun clearLogs() {
         viewModelScope.launch {
             ledgerRepository.clearCaptureLogs()
-            _uiState.update { it.copy(statusMessage = "已清空捕获日志") }
+            toastManager.showInfo("已清空捕获日志")
         }
     }
 

@@ -129,7 +129,6 @@ fun SettingsScreen(
     onDebugSimulateDedup: () -> Unit,
     onDebugDelayedCapture: () -> Unit,
     onDebugLoadSamples: () -> Unit,
-    onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CalicoTheme.colors
@@ -267,22 +266,6 @@ fun SettingsScreen(
                     style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
                     color = Color.White.copy(alpha = 0.88f),
                 )
-            }
-        }
-
-        state.statusMessage?.let { msg ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.primary.copy(alpha = 0.12f))
-                    .clickable(onClick = onDismissStatus)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(msg, fontSize = 11.sp, color = colors.primaryAccent, modifier = Modifier.weight(1f))
-                Text("知道了", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.primary)
             }
         }
 

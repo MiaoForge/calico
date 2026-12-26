@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.calicoledger.app.data.UserPreferences
 import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
@@ -27,7 +28,6 @@ data class OnboardingUiState(
     val permissionChannels: List<CaptureChannelDescriptor> = emptyList(),
     val showSmsDeniedDialog: Boolean = false,
     val smsDeniedPermanently: Boolean = false,
-    val statusMessage: String? = null,
     val isFinishing: Boolean = false,
 ) {
     val grantedSensitiveChannelCount: Int
@@ -38,6 +38,7 @@ data class OnboardingUiState(
 class OnboardingViewModel @Inject constructor(
     private val capabilitiesProvider: CaptureCapabilitiesProvider,
     private val preferencesRepository: UserPreferencesRepository,
+    private val toastManager: CalicoToastManager,
 ) : ViewModel() {
 
     private var previousGrants: Map<CaptureChannelType, Boolean> = emptyMap()
@@ -84,12 +85,8 @@ class OnboardingViewModel @Inject constructor(
                 }
             }
             val names = newlyGranted.joinToString("、") { it.displayNameZh }
-            _uiState.update {
-                it.copy(
-                    permissionChannels = updated,
-                    statusMessage = "${names}已授权并自动启用！",
-                )
-            }
+            _uiState.update { it.copy(permissionChannels = updated) }
+            toastManager.showSuccess("${names}已授权并自动启用")
         } else {
             _uiState.update { it.copy(permissionChannels = updated) }
         }
@@ -106,9 +103,9 @@ class OnboardingViewModel @Inject constructor(
                 it.copy(
                     permissionChannels = updated,
                     showSmsDeniedDialog = false,
-                    statusMessage = "银行动账短信已授权并自动启用！",
                 )
             }
+            toastManager.showSuccess("银行动账短信已授权并自动启用")
         } else {
             refreshPermissions()
             _uiState.update {
@@ -122,10 +119,6 @@ class OnboardingViewModel @Inject constructor(
 
     fun dismissSmsDeniedDialog() {
         _uiState.update { it.copy(showSmsDeniedDialog = false) }
-    }
-
-    fun dismissStatus() {
-        _uiState.update { it.copy(statusMessage = null) }
     }
 
     fun setPrimaryCurrency(currency: CurrencyCode) {

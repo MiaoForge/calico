@@ -14,6 +14,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.content.IntentCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
@@ -21,6 +22,8 @@ import com.calicoledger.app.data.CaptureIngestionManager
 import com.calicoledger.app.data.ThemeMode
 import com.calicoledger.app.data.UserPreferencesRepository
 import com.calicoledger.app.ui.CalicoAppShell
+import com.calicoledger.app.ui.components.CalicoToastHost
+import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.app.ui.components.launchSettingsIntentWithFallback
 import com.calicoledger.app.ui.onboarding.OnboardingScreen
 import com.calicoledger.app.ui.onboarding.OnboardingViewModel
@@ -37,6 +40,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var captureIngestionManager: CaptureIngestionManager
 
+    @Inject
+    lateinit var toastManager: CalicoToastManager
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -50,41 +56,48 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             CalicoTheme(darkTheme = darkTheme) {
-                if (currentPrefs == null) {
-                    Box(modifier = Modifier.fillMaxSize().background(CalicoTheme.colors.canvas))
-                } else if (!currentPrefs.hasCompletedOnboarding) {
-                    val context = LocalContext.current
-                    val onboardingViewModel: OnboardingViewModel = hiltViewModel()
-                    val onboardingState by onboardingViewModel.uiState.collectAsState()
-                    OnboardingScreen(
-                        state = onboardingState,
-                        onRefreshPermissions = onboardingViewModel::refreshPermissions,
-                        onSelectPrimaryCurrency = onboardingViewModel::setPrimaryCurrency,
-                        onSelectSecondaryCurrency = onboardingViewModel::setSecondaryCurrency,
-                        onBudgetInputChange = onboardingViewModel::setBudgetInput,
-                        onRequestChannelSettings = { channel ->
-                            launchSettingsIntentWithFallback(
-                                context = context,
-                                primaryIntent = onboardingViewModel.createSettingsIntent(channel),
-                                fallbackIntent = onboardingViewModel.createFallbackSettingsIntent(channel),
-                            )
-                        },
-                        onOpenAppDetailsSettings = {
-                            launchSettingsIntentWithFallback(
-                                context = context,
-                                primaryIntent = onboardingViewModel.createAppDetailsSettingsIntent(),
-                            )
-                        },
-                        onSmsPermissionResult = onboardingViewModel::onSmsPermissionResult,
-                        onDismissSmsDeniedDialog = onboardingViewModel::dismissSmsDeniedDialog,
-                        onDismissStatus = onboardingViewModel::dismissStatus,
-                        onNextStep = onboardingViewModel::nextStep,
-                        onPreviousStep = onboardingViewModel::previousStep,
-                        onSkip = onboardingViewModel::skipOnboarding,
-                        onComplete = onboardingViewModel::completeOnboarding,
+                Box(modifier = Modifier.fillMaxSize()) {
+                    val toastBottomPadding = if (currentPrefs?.hasCompletedOnboarding == true) 80.dp else 24.dp
+                    if (currentPrefs == null) {
+                        Box(modifier = Modifier.fillMaxSize().background(CalicoTheme.colors.canvas))
+                    } else if (!currentPrefs.hasCompletedOnboarding) {
+                        val context = LocalContext.current
+                        val onboardingViewModel: OnboardingViewModel = hiltViewModel()
+                        val onboardingState by onboardingViewModel.uiState.collectAsState()
+                        OnboardingScreen(
+                            state = onboardingState,
+                            onRefreshPermissions = onboardingViewModel::refreshPermissions,
+                            onSelectPrimaryCurrency = onboardingViewModel::setPrimaryCurrency,
+                            onSelectSecondaryCurrency = onboardingViewModel::setSecondaryCurrency,
+                            onBudgetInputChange = onboardingViewModel::setBudgetInput,
+                            onRequestChannelSettings = { channel ->
+                                launchSettingsIntentWithFallback(
+                                    context = context,
+                                    primaryIntent = onboardingViewModel.createSettingsIntent(channel),
+                                    fallbackIntent = onboardingViewModel.createFallbackSettingsIntent(channel),
+                                )
+                            },
+                            onOpenAppDetailsSettings = {
+                                launchSettingsIntentWithFallback(
+                                    context = context,
+                                    primaryIntent = onboardingViewModel.createAppDetailsSettingsIntent(),
+                                )
+                            },
+                            onSmsPermissionResult = onboardingViewModel::onSmsPermissionResult,
+                            onDismissSmsDeniedDialog = onboardingViewModel::dismissSmsDeniedDialog,
+                            onNextStep = onboardingViewModel::nextStep,
+                            onPreviousStep = onboardingViewModel::previousStep,
+                            onSkip = onboardingViewModel::skipOnboarding,
+                            onComplete = onboardingViewModel::completeOnboarding,
+                        )
+                    } else {
+                        CalicoAppShell()
+                    }
+
+                    CalicoToastHost(
+                        toastManager = toastManager,
+                        bottomPadding = toastBottomPadding,
                     )
-                } else {
-                    CalicoAppShell()
                 }
             }
         }

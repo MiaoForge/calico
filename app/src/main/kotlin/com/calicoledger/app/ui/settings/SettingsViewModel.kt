@@ -21,6 +21,7 @@ import com.calicoledger.app.data.SecretStore
 import com.calicoledger.app.data.ThemeMode
 import com.calicoledger.app.data.UserPreferences
 import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.app.work.FxRateSyncWorker
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
 import com.calicoledger.capture.base.CaptureDiagRecorder
@@ -59,7 +60,6 @@ data class SettingsUiState(
     val isTestingConnection: Boolean = false,
     val connectionTestMessage: String? = null,
     val connectionTestSuccess: Boolean? = null,
-    val statusMessage: String? = null,
     val transactionCount: Int = 0,
     val captureBannerAlertEnabled: Boolean = true,
     val floatingConfirmEnabled: Boolean = true,
@@ -92,6 +92,7 @@ class SettingsViewModel @Inject constructor(
     private val floatingConfirmPresenter: FloatingConfirmPresenter,
     private val appUpdateManager: AppUpdateManager,
     private val diagRecorder: CaptureDiagRecorder,
+    private val toastManager: CalicoToastManager,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -146,7 +147,7 @@ class SettingsViewModel @Inject constructor(
     fun setPrimaryCurrency(currency: CurrencyCode) {
         viewModelScope.launch {
             preferencesRepository.setPrimaryCurrency(currency)
-            _uiState.update { it.copy(statusMessage = "主币种已切换为 ${currency.code}（历史交易金额快照保持不变）") }
+            toastManager.showSuccess("主币种已切换为 ${currency.code}（历史交易金额快照保持不变）")
         }
     }
 
@@ -165,19 +166,19 @@ class SettingsViewModel @Inject constructor(
     fun updateBudget(inputText: String) {
         val parsed = MoneyAmount.parse(inputText, _uiState.value.primaryCurrency)
         if (parsed == null || parsed.minorUnits <= 0L) {
-            _uiState.update { it.copy(statusMessage = "请输入有效的预算金额") }
+            toastManager.showWarning("请输入有效的预算金额")
             return
         }
         viewModelScope.launch {
             preferencesRepository.setMonthlyBudgetMinor(parsed.minorUnits)
-            _uiState.update { it.copy(statusMessage = "月度预算已更新为 ${parsed.toDisplayString()}") }
+            toastManager.showSuccess("月度预算已更新为 ${parsed.toDisplayString()}")
         }
     }
 
     fun overrideRate(baseCurrency: CurrencyCode, quoteCurrency: CurrencyCode, rateText: String) {
         val validated = CurrencyRate.parsePositiveRate(rateText)
         if (validated == null) {
-            _uiState.update { it.copy(statusMessage = "汇率必须是大于 0 的数字") }
+            toastManager.showWarning("汇率必须是大于 0 的数字")
             return
         }
         viewModelScope.launch {
@@ -190,16 +191,16 @@ class SettingsViewModel @Inject constructor(
                     isManualOverride = true,
                 ),
             )
-            _uiState.update {
-                it.copy(statusMessage = "已手动锁定参考汇率 1 ${baseCurrency.code} = ${validated.stripTrailingZeros().toPlainString()} ${quoteCurrency.code}")
-            }
+            toastManager.showSuccess(
+                "已手动锁定参考汇率 1 ${baseCurrency.code} = ${validated.stripTrailingZeros().toPlainString()} ${quoteCurrency.code}",
+            )
         }
     }
 
     fun triggerFxRateRefresh() {
         val request = OneTimeWorkRequestBuilder<FxRateSyncWorker>().build()
         WorkManager.getInstance(context).enqueue(request)
-        _uiState.update { it.copy(statusMessage = "已发起参考汇率刷新任务（离线时自动保留本地缓存）") }
+        toastManager.showInfo("已发起参考汇率刷新任务（离线时自动保留本地缓存）")
     }
 
     fun setAiEnabled(enabled: Boolean) {
@@ -238,9 +239,9 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     apiKeyInput = "",
                     hasStoredApiKey = hasStored,
-                    statusMessage = "AI 设置已保存，密钥已加密存储",
                 )
             }
+            toastManager.showSuccess("AI 设置已保存，密钥已加密存储")
         }
     }
 
@@ -251,9 +252,9 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     apiKeyInput = "",
                     hasStoredApiKey = false,
-                    statusMessage = "已清除加密存储的 API Key",
                 )
             }
+            toastManager.showInfo("已清除加密存储的 API Key")
         }
     }
 
@@ -314,46 +315,34 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun notifyExportDone(count: Int) {
-        _uiState.update {
-            it.copy(
-                statusMessage = if (count > 0) {
-                    "已导出双币账单 CSV（共 $count 笔）"
-                } else {
-                    "当前暂无账单，已导出空表头 CSV"
-                },
-            )
+        if (count > 0) {
+            toastManager.showSuccess("已导出双币账单 CSV（共 $count 笔）")
+        } else {
+            toastManager.showInfo("当前暂无账单，已导出空表头 CSV")
         }
     }
 
     fun notifyExportFailed() {
-        _uiState.update { it.copy(statusMessage = "导出失败，请重试") }
+        toastManager.showError("导出失败，请重试")
     }
 
     fun notifyImportFailed() {
-        _uiState.update { it.copy(statusMessage = "读取账单文件失败，请重试") }
+        toastManager.showError("读取账单文件失败，请重试")
     }
 
     fun importBillBytes(bytes: ByteArray) {
         viewModelScope.launch {
             val summary = csvImportHelper.importBillBytes(bytes)
-            _uiState.update {
-                it.copy(
-                    statusMessage = if (summary.importedCount > 0) {
-                        "已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）"
-                    } else {
-                        summary.errorSummary ?: "未导入任何有效记录"
-                    },
-                )
+            if (summary.importedCount > 0) {
+                toastManager.showSuccess("已从「${summary.formatLabel}」导入 ${summary.importedCount} 笔（跳过 ${summary.skippedCount} 行）")
+            } else {
+                toastManager.showWarning(summary.errorSummary ?: "未导入任何有效记录")
             }
         }
     }
 
     fun importCsvText(rawCsv: String) {
         importBillBytes(rawCsv.toByteArray(Charsets.UTF_8))
-    }
-
-    fun clearStatusMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
     }
 
     fun replayOnboarding() {
@@ -510,9 +499,9 @@ class SettingsViewModel @Inject constructor(
             it.copy(
                 diagLogCount = 0,
                 diagLogPreviewLines = emptyList(),
-                statusMessage = "已清空诊断日志",
             )
         }
+        toastManager.showInfo("已清空诊断日志")
     }
 
     fun buildDiagLogExport(): Pair<String, Int> {
@@ -530,7 +519,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun notifyDiagLogExported(lineCount: Int) {
-        _uiState.update { it.copy(statusMessage = "已导出诊断日志共 $lineCount 条") }
+        toastManager.showSuccess("已导出诊断日志共 $lineCount 条")
     }
 
     private companion object {

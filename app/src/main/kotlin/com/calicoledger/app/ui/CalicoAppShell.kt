@@ -144,7 +144,6 @@ fun CalicoAppShell(
                         onImportBillBytes = captureCenterViewModel::importBillBytes,
                         onImportFailed = captureCenterViewModel::notifyImportFailed,
                         onClearLogs = captureCenterViewModel::clearLogs,
-                        onDismissStatus = captureCenterViewModel::clearStatusMessage,
                     )
 
                     CalicoTab.SETTINGS -> SettingsScreen(
@@ -246,7 +245,6 @@ fun CalicoAppShell(
                         onDebugSimulateDedup = { ledgerViewModel.simulateCapture(SimulationScenario.CROSS_CHANNEL_DEDUP) },
                         onDebugDelayedCapture = { ledgerViewModel.scheduleDelayedDebugCapture() },
                         onDebugLoadSamples = ledgerViewModel::loadSampleTransactions,
-                        onDismissStatus = settingsViewModel::clearStatusMessage,
                     )
                 }
             }

@@ -7,6 +7,7 @@ import com.calicoledger.app.data.PendingCapturePreview
 import com.calicoledger.app.data.SimulationScenario
 import com.calicoledger.app.data.UserPreferences
 import com.calicoledger.app.data.UserPreferencesRepository
+import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.core.database.entity.CaptureLogEntity
 import com.calicoledger.core.database.entity.CaptureLogStatus
 import com.calicoledger.core.database.repository.LedgerRepository
@@ -41,6 +42,7 @@ class LedgerViewModel @Inject constructor(
     private val ledgerRepository: LedgerRepository,
     private val preferencesRepository: UserPreferencesRepository,
     private val ingestionManager: CaptureIngestionManager,
+    private val toastManager: CalicoToastManager,
 ) : ViewModel() {
 
     private val localState = MutableStateFlow(LocalModalState())
@@ -216,6 +218,7 @@ class LedgerViewModel @Inject constructor(
             ledgerRepository.confirmTransaction(transactionId)
             ingestionManager.cancelAlerts(transactionId)
             closePendingSheet()
+            toastManager.showSuccess("已确认入账")
         }
     }
 
@@ -234,6 +237,7 @@ class LedgerViewModel @Inject constructor(
             )
             ingestionManager.cancelAlerts(transaction.id)
             closePendingSheet()
+            toastManager.showInfo("已放过该笔待确认账单")
         }
     }
 
@@ -260,6 +264,7 @@ class LedgerViewModel @Inject constructor(
                 )
             }
             closeDetail()
+            toastManager.showSuccess("账单详情已更新")
         }
     }
 
@@ -267,6 +272,7 @@ class LedgerViewModel @Inject constructor(
         viewModelScope.launch {
             ledgerRepository.deleteTransaction(transactionId)
             closeDetail()
+            toastManager.showInfo("已删除该笔账单")
         }
     }
 
@@ -305,6 +311,7 @@ class LedgerViewModel @Inject constructor(
         viewModelScope.launch {
             ledgerRepository.saveTransaction(txn)
             closeManualAdd()
+            toastManager.showSuccess("已记入账本")
         }
         return true
     }

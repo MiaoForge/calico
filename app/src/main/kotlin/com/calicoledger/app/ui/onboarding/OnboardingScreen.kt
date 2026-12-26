@@ -91,7 +91,6 @@ fun OnboardingScreen(
     onOpenAppDetailsSettings: () -> Unit,
     onSmsPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onDismissSmsDeniedDialog: () -> Unit,
-    onDismissStatus: () -> Unit,
     onNextStep: () -> Unit,
     onPreviousStep: () -> Unit,
     onSkip: () -> Unit,
@@ -169,23 +168,6 @@ fun OnboardingScreen(
         }
 
         Spacer(Modifier.height(10.dp))
-
-        state.statusMessage?.let { msg ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.income.copy(alpha = 0.14f))
-                    .clickable(onClick = onDismissStatus)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(msg, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = colors.income, modifier = Modifier.weight(1f))
-                Text("知道了", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = colors.income)
-            }
-        }
 
         AnimatedContent(
             targetState = state.stepIndex,
