@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Security
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -72,7 +71,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.calicoledger.app.R
-import com.calicoledger.app.ui.components.CalicoSwitch
+import com.calicoledger.app.ui.components.ChannelPermissionGuideDialog
+import com.calicoledger.app.ui.components.RestrictedSettingsGuideDialog
 import com.calicoledger.app.ui.components.findActivity
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
@@ -91,7 +91,6 @@ fun OnboardingScreen(
     onOpenAppDetailsSettings: () -> Unit,
     onSmsPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onDismissSmsDeniedDialog: () -> Unit,
-    onIncludeSampleDataChange: (Boolean) -> Unit,
     onDismissStatus: () -> Unit,
     onNextStep: () -> Unit,
     onPreviousStep: () -> Unit,
@@ -102,6 +101,8 @@ fun OnboardingScreen(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    var guideDialogChannel by remember { mutableStateOf<CaptureChannelType?>(null) }
+    var showRestrictedGuideDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -153,7 +154,7 @@ fun OnboardingScreen(
             }
             if (state.stepIndex < OnboardingViewModel.LAST_STEP) {
                 Text(
-                    text = "跳过，直接记账",
+                    text = "跳过",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.textSecondary,
@@ -210,14 +211,16 @@ fun OnboardingScreen(
                         onBudgetChange = onBudgetInputChange,
                     )
                     2 -> PermissionsStep(
-                        isStoreCompliant = state.isStoreCompliant,
                         channels = state.permissionChannels,
-                        onOpenAppDetails = onOpenAppDetailsSettings,
+                        onShowRestrictedGuide = { showRestrictedGuideDialog = true },
                         onRequestChannel = { type ->
-                            if (type == CaptureChannelType.BANK_SMS && !state.isStoreCompliant) {
-                                smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
-                            } else {
-                                onRequestChannelSettings(type)
+                            when (type) {
+                                CaptureChannelType.NOTIFICATION,
+                                CaptureChannelType.ACCESSIBILITY,
+                                -> guideDialogChannel = type
+
+                                CaptureChannelType.BANK_SMS -> smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+                                else -> onRequestChannelSettings(type)
                             }
                         },
                     )
@@ -227,8 +230,6 @@ fun OnboardingScreen(
                         budgetInput = state.budgetInput,
                         grantedCount = state.grantedSensitiveChannelCount,
                         totalSensitiveCount = state.permissionChannels.size,
-                        includeSampleData = state.includeSampleData,
-                        onIncludeSampleDataChange = onIncludeSampleDataChange,
                     )
                 }
             }
@@ -236,7 +237,6 @@ fun OnboardingScreen(
 
         Spacer(Modifier.height(14.dp))
 
-        // Bottom CTA row
         when (state.stepIndex) {
             0 -> Button(
                 onClick = onNextStep,
@@ -269,7 +269,7 @@ fun OnboardingScreen(
                         .weight(1f)
                         .height(48.dp),
                 ) {
-                    Text("开启三花记账", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Text("开始记账", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -292,26 +292,44 @@ fun OnboardingScreen(
                         .weight(1f)
                         .height(48.dp),
                 ) {
-                    Text(
-                        text = if (state.stepIndex == 2) "下一步（可稍后配置）" else "下一步",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Text("下一步", fontSize = 14.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
     }
 
+    guideDialogChannel?.let { channel ->
+        ChannelPermissionGuideDialog(
+            channelType = channel,
+            onDismiss = { guideDialogChannel = null },
+            onProceed = {
+                guideDialogChannel = null
+                onRequestChannelSettings(channel)
+            },
+        )
+    }
+
+    if (showRestrictedGuideDialog) {
+        RestrictedSettingsGuideDialog(
+            onDismiss = { showRestrictedGuideDialog = false },
+            onOpenAppInfo = {
+                showRestrictedGuideDialog = false
+                onOpenAppDetailsSettings()
+            },
+        )
+    }
+
     if (state.showSmsDeniedDialog) {
         AlertDialog(
             onDismissRequest = onDismissSmsDeniedDialog,
+            containerColor = colors.surface,
             title = { Text("短信权限尚未开启", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     text = if (state.smsDeniedPermanently) {
-                        "系统已阻止再次弹窗授权。可前往应用权限管理页手动开启「短信」权限（仅监听实时 RECEIVE_SMS，不读取历史短信）。"
+                        "系统已阻止再次弹窗授权，可前往应用权限页手动开启短信权限。"
                     } else {
-                        "跳过此权限仍可完整使用手动记账、通知监听和 CSV 导入；需要时也可前往应用权限页手动开启。"
+                        "暂不开启也可正常手动记账和导入账单，需要时可随时前往应用权限页开启。"
                     },
                     fontSize = 13.sp,
                 )
@@ -324,7 +342,7 @@ fun OnboardingScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
                 ) {
-                    Text("前往应用权限页")
+                    Text("打开应用信息")
                 }
             },
             dismissButton = {
@@ -342,11 +360,11 @@ private fun WelcomeStep() {
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Image(
             painter = painterResource(R.drawable.calico_mascot_cheer),
-            contentDescription = "小三花欢迎",
+            contentDescription = "小三花",
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(116.dp)
@@ -356,7 +374,7 @@ private fun WelcomeStep() {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("欢迎来到三花账本", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
             Text(
-                text = "暖系本地优先、多渠道自动捕获的双币记账小帮手",
+                text = "轻量、安静、懂隐私的双币记账本",
                 fontSize = 13.sp,
                 color = colors.textSecondary,
                 textAlign = TextAlign.Center,
@@ -369,20 +387,20 @@ private fun WelcomeStep() {
             PromiseCard(
                 icon = Icons.Rounded.Lock,
                 tint = Color(0xFFE87A3E),
-                title = "本地优先 Room 存储",
-                subtitle = "账单默认只留在本机，API Key 经 Android Keystore AES-GCM 加密",
+                title = "本地存储",
+                subtitle = "账单仅存在你的手机里",
             )
             PromiseCard(
                 icon = Icons.Rounded.Security,
                 tint = Color(0xFF10B981),
-                title = "端侧不可逆 PII 脱敏",
-                subtitle = "卡号仅留尾号 4 位，余额、手机号、身份证与姓名绝不上传",
+                title = "隐私脱敏",
+                subtitle = "绝不上传余额与身份信息",
             )
             PromiseCard(
                 icon = Icons.Rounded.CurrencyExchange,
                 tint = Color(0xFF3B82F6),
-                title = "主副双币锁定入账汇率",
-                subtitle = "同时保留原币事实与记账时刻汇率快照，历史总额永不失真",
+                title = "双币记账",
+                subtitle = "外币消费自动锁定汇率",
             )
         }
     }
@@ -403,8 +421,8 @@ private fun CurrencyBudgetStep(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("选择主副币种与月度预算", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-            Text("之后随时可在「设置」修改，不会改变已入账的历史汇率快照。", fontSize = 12.sp, color = colors.textSecondary)
+            Text("币种与月度预算", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Text("随时可在设置中调整，不影响历史账单。", fontSize = 12.sp, color = colors.textSecondary)
         }
 
         Column(
@@ -417,8 +435,8 @@ private fun CurrencyBudgetStep(
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                OnboardingCurrencyPicker("主货币（核算）", primaryCurrency, onSelectPrimary, Modifier.weight(1f))
-                OnboardingCurrencyPicker("副货币（折合）", secondaryCurrency, onSelectSecondary, Modifier.weight(1f))
+                OnboardingCurrencyPicker("主货币", primaryCurrency, onSelectPrimary, Modifier.weight(1f))
+                OnboardingCurrencyPicker("副货币", secondaryCurrency, onSelectSecondary, Modifier.weight(1f))
             }
 
             HorizontalDivider(color = colors.borderHairline)
@@ -451,7 +469,7 @@ private fun CurrencyBudgetStep(
             OutlinedTextField(
                 value = budgetInput,
                 onValueChange = onBudgetChange,
-                label = { Text("自定义月度预算") },
+                label = { Text("自定义预算金额") },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                 textStyle = TabularAmountStyle.copy(fontSize = 16.sp, color = colors.textPrimary),
@@ -470,13 +488,12 @@ private fun CurrencyBudgetStep(
 
 @Composable
 private fun PermissionsStep(
-    isStoreCompliant: Boolean,
     channels: List<CaptureChannelDescriptor>,
-    onOpenAppDetails: () -> Unit,
+    onShowRestrictedGuide: () -> Unit,
     onRequestChannel: (CaptureChannelType) -> Unit,
 ) {
     val colors = CalicoTheme.colors
-    val needsRestrictedUnlock = !isStoreCompliant && channels.any {
+    val hasLockedRestrictedChannel = channels.any {
         (it.type == CaptureChannelType.NOTIFICATION || it.type == CaptureChannelType.ACCESSIBILITY) &&
             it.requiresRestrictedSettingsHint &&
             !it.isPermissionGranted
@@ -487,52 +504,12 @@ private fun PermissionsStep(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("按需开启自动抓账权限", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Text("自动记账权限", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
             Text(
-                text = "以下自动抓账权限全部可选，拒绝或跳过依然可完整使用手动记账与 CSV 导入。",
+                text = "按需开启，不授权也可正常手动记账",
                 fontSize = 12.sp,
-                lineHeight = 17.sp,
                 color = colors.textSecondary,
             )
-        }
-
-        if (needsRestrictedUnlock) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(colors.primary.copy(alpha = 0.1f))
-                    .border(1.dp, colors.primary.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(Icons.Rounded.Shield, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
-                    Text(
-                        text = "先解锁受限设置（Android 13+ 侧载必看）",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.primaryAccent,
-                    )
-                }
-                Text(
-                    text = "1. 点击下方「去应用信息允许」\n2. 点击右上角「⋮」→「允许受限设置」\n3. 返回此处即可顺畅开启通知监听与无障碍",
-                    fontSize = 11.5.sp,
-                    lineHeight = 18.sp,
-                    color = colors.textPrimary,
-                )
-                Button(
-                    onClick = onOpenAppDetails,
-                    colors = ButtonDefaults.buttonColors(containerColor = colors.primary, contentColor = Color.White),
-                    shape = CircleShape,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("去应用信息允许", fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
-                }
-            }
         }
 
         channels.forEach { descriptor ->
@@ -566,9 +543,9 @@ private fun PermissionsStep(
                 ) {
                     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
                 }
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(descriptor.displayNameZh, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-                    Text(descriptor.descriptionZh, fontSize = 11.sp, lineHeight = 15.sp, color = colors.textSecondary)
+                    Text(descriptor.descriptionZh, fontSize = 11.sp, color = colors.textSecondary, maxLines = 1)
                 }
                 if (descriptor.isPermissionGranted) {
                     Row(
@@ -580,7 +557,7 @@ private fun PermissionsStep(
                             .padding(horizontal = 9.dp, vertical = 5.dp),
                     ) {
                         Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = colors.income, modifier = Modifier.size(13.dp))
-                        Text("已授权", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = colors.income)
+                        Text("已开启", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = colors.income)
                     }
                 } else {
                     Button(
@@ -593,6 +570,21 @@ private fun PermissionsStep(
                 }
             }
         }
+
+        if (hasLockedRestrictedChannel) {
+            Text(
+                text = "开关是灰色的点不动？查看解锁步骤 ›",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .clickable(onClick = onShowRestrictedGuide)
+                    .padding(vertical = 8.dp),
+            )
+        }
     }
 }
 
@@ -603,14 +595,12 @@ private fun ReadyStep(
     budgetInput: String,
     grantedCount: Int,
     totalSensitiveCount: Int,
-    includeSampleData: Boolean,
-    onIncludeSampleDataChange: (Boolean) -> Unit,
 ) {
     val colors = CalicoTheme.colors
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Image(
             painter = painterResource(R.drawable.calico_mascot_main),
@@ -621,7 +611,7 @@ private fun ReadyStep(
                 .clip(RoundedCornerShape(30.dp))
                 .border(3.dp, colors.primary.copy(alpha = 0.25f), RoundedCornerShape(30.dp)),
         )
-        Text("小三花准备就绪啦！", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        Text("准备就绪，开始记账吧", fontSize = 23.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
 
         Column(
             modifier = Modifier
@@ -631,26 +621,9 @@ private fun ReadyStep(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            SummaryLine("主 / 副币种", "${primaryCurrency.code} (${primaryCurrency.symbol}) · ${secondaryCurrency.code} (${secondaryCurrency.symbol})")
+            SummaryLine("主 / 副币种", "${primaryCurrency.code} · ${secondaryCurrency.code}")
             SummaryLine("月度预算", "${primaryCurrency.symbol}${budgetInput.ifBlank { "8000" }}")
-            SummaryLine("已授权自动抓账", "$grantedCount / $totalSensitiveCount 个通道")
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(20.dp))
-                .background(colors.surface)
-                .border(1.dp, colors.borderHairline, RoundedCornerShape(20.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("同时加载 5 笔示例账单", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                Text("方便立即体验双币展示、图表与去重徽章", fontSize = 11.sp, color = colors.textSecondary)
-            }
-            CalicoSwitch(checked = includeSampleData, onCheckedChange = onIncludeSampleDataChange)
+            SummaryLine("自动记账", "已开启 $grantedCount / $totalSensitiveCount 项")
         }
     }
 }
@@ -691,8 +664,8 @@ private fun PromiseCard(
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(title, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-            Text(subtitle, fontSize = 11.sp, lineHeight = 15.sp, color = colors.textSecondary)
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+            Text(subtitle, fontSize = 11.5.sp, color = colors.textSecondary, maxLines = 1)
         }
     }
 }

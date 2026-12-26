@@ -68,7 +68,6 @@ class MainActivity : ComponentActivity() {
                         },
                         onSmsPermissionResult = onboardingViewModel::onSmsPermissionResult,
                         onDismissSmsDeniedDialog = onboardingViewModel::dismissSmsDeniedDialog,
-                        onIncludeSampleDataChange = onboardingViewModel::setIncludeSampleData,
                         onDismissStatus = onboardingViewModel::dismissStatus,
                         onNextStep = onboardingViewModel::nextStep,
                         onPreviousStep = onboardingViewModel::previousStep,

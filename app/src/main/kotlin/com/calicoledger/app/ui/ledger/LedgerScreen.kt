@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
@@ -74,13 +73,12 @@ private val RowTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("M
 @Composable
 fun LedgerScreen(
     state: LedgerUiState,
+    hasActiveAutoCapture: Boolean,
     onSelectFilter: (LedgerFilter) -> Unit,
     onPetMascot: () -> Unit,
-    onSimulateCapture: () -> Unit,
     onOpenPending: (Transaction) -> Unit,
     onOpenDetail: (Transaction) -> Unit,
     onOpenManualAdd: () -> Unit,
-    onLoadSampleData: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = CalicoTheme.colors
@@ -93,10 +91,7 @@ fun LedgerScreen(
             .padding(top = 8.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        LedgerTopHeader(
-            isSimulating = state.isSimulating,
-            onSimulateCapture = onSimulateCapture,
-        )
+        LedgerTopHeader(hasActiveAutoCapture = hasActiveAutoCapture)
 
         HeroDualCurrencyCard(
             state = state,
@@ -150,7 +145,6 @@ fun LedgerScreen(
 
             if (state.filteredTransactions.isEmpty()) {
                 EmptyLedgerContent(
-                    onLoadSampleData = onLoadSampleData,
                     onOpenManualAdd = onOpenManualAdd,
                 )
             } else {
@@ -174,79 +168,51 @@ fun LedgerScreen(
 }
 
 @Composable
-private fun LedgerTopHeader(
-    isSimulating: Boolean,
-    onSimulateCapture: () -> Unit,
-) {
+private fun LedgerTopHeader(hasActiveAutoCapture: Boolean) {
     val colors = CalicoTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.calico_mascot_main),
-                contentDescription = "小三花",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .border(2.dp, colors.primary.copy(alpha = 0.25f), CircleShape),
-            )
-            Text(
-                text = "三花账本",
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary,
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(5.dp)
-                        .clip(CircleShape)
-                        .background(colors.primary),
-                )
-                Text(
-                    text = "三花值班中",
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.primary,
-                )
-            }
-        }
-
+        Image(
+            painter = painterResource(R.drawable.calico_mascot_main),
+            contentDescription = "小三花",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .border(2.dp, colors.primary.copy(alpha = 0.25f), CircleShape),
+        )
+        Text(
+            text = "三花账本",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.textPrimary,
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier
                 .clip(CircleShape)
-                .background(if (isSimulating) colors.primaryAccent else colors.primary)
-                .clickable(enabled = !isSimulating, onClick = onSimulateCapture)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+                .background(
+                    if (hasActiveAutoCapture) colors.primary.copy(alpha = 0.12f)
+                    else colors.surfaceMuted,
+                )
+                .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Bolt,
-                contentDescription = null,
-                tint = Color(0xFFFDE68A),
-                modifier = Modifier.size(13.dp),
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .clip(CircleShape)
+                    .background(if (hasActiveAutoCapture) colors.primary else colors.textMuted),
             )
             Text(
-                text = if (isSimulating) "抓账中..." else "模拟抓账",
-                fontSize = 11.sp,
+                text = if (hasActiveAutoCapture) "值班中" else "手动记账",
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = if (hasActiveAutoCapture) colors.primary else colors.textSecondary,
             )
         }
     }
@@ -702,14 +668,13 @@ private fun TransactionRow(
 
 @Composable
 private fun EmptyLedgerContent(
-    onLoadSampleData: () -> Unit,
     onOpenManualAdd: () -> Unit,
 ) {
     val colors = CalicoTheme.colors
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(20.dp),
+            .padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -723,39 +688,21 @@ private fun EmptyLedgerContent(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "还没有符合条件的账单哦",
+            text = "还没有账单，记下第一笔吧",
             fontSize = 13.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.textPrimary,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = "可以点上方「模拟抓账」、载入示例账单，或手动记一笔",
-            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
             color = colors.textSecondary,
         )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Button(
-                onClick = onLoadSampleData,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.surfaceMuted,
-                    contentColor = colors.textPrimary,
-                ),
-                shape = CircleShape,
-            ) {
-                Text("加载示例账单", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
-            Button(
-                onClick = onOpenManualAdd,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = colors.primary,
-                    contentColor = Color.White,
-                ),
-                shape = CircleShape,
-            ) {
-                Text("记一笔", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            }
+        Spacer(Modifier.height(14.dp))
+        Button(
+            onClick = onOpenManualAdd,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = colors.primary,
+                contentColor = Color.White,
+            ),
+            shape = CircleShape,
+        ) {
+            Text("记一笔", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

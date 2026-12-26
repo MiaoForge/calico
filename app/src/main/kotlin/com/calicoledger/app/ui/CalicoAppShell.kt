@@ -46,8 +46,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import com.calicoledger.app.data.SimulationScenario
 import com.calicoledger.app.ui.capture.CaptureCenterScreen
 import com.calicoledger.app.ui.capture.CaptureCenterViewModel
+import com.calicoledger.app.ui.components.CaptureChannelStatusCalculator
 import com.calicoledger.app.ui.components.launchSettingsIntentWithFallback
 import com.calicoledger.app.ui.insights.AiInsightsViewModel
 import com.calicoledger.app.ui.insights.AiNotesScreen
@@ -84,6 +86,14 @@ fun CalicoAppShell(
     val captureState by captureCenterViewModel.uiState.collectAsState()
     val settingsState by settingsViewModel.uiState.collectAsState()
 
+    val hasActiveAutoCapture = CaptureChannelStatusCalculator.countEffectiveEnabled(
+        channels = captureState.channels.filter {
+            it.type != com.calicoledger.capture.base.CaptureChannelType.EMAIL_BILL &&
+                it.type != com.calicoledger.capture.base.CaptureChannelType.CSV_IMPORT
+        },
+        enabledChannels = captureState.enabledChannels,
+    ) > 0
+
     Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
         // Status bar inset handled once here; navigation bar inset handled solely by CalicoBottomDock.
         Column(
@@ -99,13 +109,12 @@ fun CalicoAppShell(
                 when (currentTab) {
                     CalicoTab.LEDGER -> LedgerScreen(
                         state = ledgerState,
+                        hasActiveAutoCapture = hasActiveAutoCapture,
                         onSelectFilter = ledgerViewModel::selectFilter,
                         onPetMascot = ledgerViewModel::petMascot,
-                        onSimulateCapture = ledgerViewModel::simulateNextCapture,
                         onOpenPending = ledgerViewModel::openPendingTransaction,
                         onOpenDetail = ledgerViewModel::openDetail,
                         onOpenManualAdd = ledgerViewModel::openManualAdd,
-                        onLoadSampleData = ledgerViewModel::loadSampleTransactions,
                     )
 
                     CalicoTab.AI_NOTES -> AiNotesScreen(
@@ -141,9 +150,6 @@ fun CalicoAppShell(
                         },
                         onSmsPermissionResult = captureCenterViewModel::onSmsPermissionResult,
                         onDismissSmsDeniedDialog = captureCenterViewModel::dismissSmsDeniedDialog,
-                        onSandboxInputChange = captureCenterViewModel::updateSandboxInput,
-                        onFillSandboxSample = captureCenterViewModel::fillSandboxSample,
-                        onTriggerTestCapture = captureCenterViewModel::triggerTestCapture,
                         onOpenEmailImport = captureCenterViewModel::openEmailImportDialog,
                         onCloseEmailImport = captureCenterViewModel::closeEmailImportDialog,
                         onSubmitEmailSnippet = captureCenterViewModel::importEmailSnippet,
@@ -172,6 +178,9 @@ fun CalicoAppShell(
                         onImportCsvText = settingsViewModel::importCsvText,
                         onJumpToCapture = { currentTab = CalicoTab.CAPTURE },
                         onReplayOnboarding = settingsViewModel::replayOnboarding,
+                        onDebugSimulateCapture = { ledgerViewModel.simulateNextCapture() },
+                        onDebugSimulateDedup = { ledgerViewModel.simulateCapture(SimulationScenario.CROSS_CHANNEL_DEDUP) },
+                        onDebugLoadSamples = ledgerViewModel::loadSampleTransactions,
                         onDismissStatus = settingsViewModel::clearStatusMessage,
                     )
                 }

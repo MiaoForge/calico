@@ -23,11 +23,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
-import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.UploadFile
@@ -37,7 +35,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,17 +59,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.calicoledger.app.ui.components.CalicoSwitch
 import com.calicoledger.app.ui.components.CaptureChannelStatusCalculator
+import com.calicoledger.app.ui.components.ChannelPermissionGuideDialog
+import com.calicoledger.app.ui.components.RestrictedSettingsGuideDialog
+import com.calicoledger.app.ui.components.captureLogStatusDisplay
+import com.calicoledger.app.ui.components.captureSourceDisplayNameZh
 import com.calicoledger.app.ui.components.findActivity
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.database.entity.CaptureLogEntity
 import com.calicoledger.core.database.entity.CaptureLogStatus
-
-private enum class LowerPanelTab(val labelZh: String) {
-    LOGS("捕获日志"),
-    SANDBOX("脱敏沙盒"),
-}
 
 @Composable
 fun CaptureCenterScreen(
@@ -84,9 +79,6 @@ fun CaptureCenterScreen(
     onOpenAppDetailsSettings: () -> Unit,
     onSmsPermissionResult: (granted: Boolean, permanentlyDenied: Boolean) -> Unit,
     onDismissSmsDeniedDialog: () -> Unit,
-    onSandboxInputChange: (String) -> Unit,
-    onFillSandboxSample: () -> Unit,
-    onTriggerTestCapture: () -> Unit,
     onOpenEmailImport: () -> Unit,
     onCloseEmailImport: () -> Unit,
     onSubmitEmailSnippet: (subject: String, body: String) -> Unit,
@@ -98,7 +90,8 @@ fun CaptureCenterScreen(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var lowerTab by remember { mutableStateOf(LowerPanelTab.LOGS) }
+    var guideDialogChannel by remember { mutableStateOf<CaptureChannelType?>(null) }
+    var showRestrictedGuideDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -124,10 +117,13 @@ fun CaptureCenterScreen(
     }
 
     val triggerChannelGrant: (CaptureChannelType) -> Unit = { type ->
-        if (type == CaptureChannelType.BANK_SMS && !state.isStoreCompliant) {
-            smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
-        } else {
-            onRequestChannelSettings(type)
+        when (type) {
+            CaptureChannelType.NOTIFICATION,
+            CaptureChannelType.ACCESSIBILITY,
+            -> guideDialogChannel = type
+
+            CaptureChannelType.BANK_SMS -> smsPermissionLauncher.launch(Manifest.permission.RECEIVE_SMS)
+            else -> onRequestChannelSettings(type)
         }
     }
 
@@ -148,7 +144,7 @@ fun CaptureCenterScreen(
         channels = state.channels,
         enabledChannels = state.enabledChannels,
     )
-    val showRestrictedSettingsBanner = !state.isStoreCompliant && state.channels.any {
+    val hasLockedRestrictedChannel = state.channels.any {
         (it.type == CaptureChannelType.NOTIFICATION || it.type == CaptureChannelType.ACCESSIBILITY) &&
             it.requiresRestrictedSettingsHint &&
             !it.isPermissionGranted
@@ -178,11 +174,7 @@ fun CaptureCenterScreen(
             ) {
                 Box(modifier = Modifier.size(5.dp).clip(CircleShape).background(colors.primary))
                 Text(
-                    text = if (state.isStoreCompliant) {
-                        "合规版 · $activeCount/${state.channels.size}"
-                    } else {
-                        "全功能版 · $activeCount/${state.channels.size}"
-                    },
+                    text = "已开启 $activeCount/${state.channels.size}",
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.primary,
@@ -190,18 +182,17 @@ fun CaptureCenterScreen(
             }
         }
 
-        // Quick Action Row
+        // Real import actions only
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            QuickActionChip("测试去重抓账", Icons.Rounded.Bolt, onTriggerTestCapture, Modifier.weight(1.15f))
-            QuickActionChip("邮件账单", Icons.Rounded.Email, onOpenEmailImport, Modifier.weight(0.9f))
+            QuickActionChip("导入邮件账单", Icons.Rounded.Email, onOpenEmailImport, Modifier.weight(1f))
             QuickActionChip(
-                "导入 CSV",
+                "导入账单 CSV",
                 Icons.Rounded.UploadFile,
                 { csvOpenLauncher.launch(arrayOf("text/*", "application/csv", "*/*")) },
-                Modifier.weight(0.9f),
+                Modifier.weight(1f),
             )
         }
 
@@ -233,15 +224,15 @@ fun CaptureCenterScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 11.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("自动盯账通道", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                Text("自动记账通道", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                 Text(
-                    text = "已生效 $activeCount/${state.channels.size}",
-                    fontSize = 11.sp,
-                    color = colors.textSecondary,
+                    text = "端侧脱敏处理",
+                    fontSize = 10.5.sp,
+                    color = colors.textMuted,
                 )
             }
             HorizontalDivider(color = colors.borderHairline)
@@ -251,49 +242,8 @@ fun CaptureCenterScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
-                if (showRestrictedSettingsBanner) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 8.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.primary.copy(alpha = 0.08f))
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Shield,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Text(
-                                text = "个人侧载版如遇系统禁止开启，请先在应用信息右上角「⋮ → 允许受限设置」",
-                                fontSize = 10.sp,
-                                lineHeight = 14.sp,
-                                color = colors.primaryAccent,
-                            )
-                        }
-                        Text(
-                            text = "打开应用信息（允许受限设置）›",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.primary,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(colors.primary.copy(alpha = 0.14f))
-                                .clickable(onClick = onOpenAppDetailsSettings)
-                                .padding(horizontal = 9.dp, vertical = 4.dp),
-                        )
-                    }
-                }
-
                 state.channels.forEachIndexed { index, descriptor ->
                     if (index > 0) {
                         HorizontalDivider(
@@ -318,10 +268,28 @@ fun CaptureCenterScreen(
                         onGrantClick = { triggerChannelGrant(descriptor.type) },
                     )
                 }
+
+                if (hasLockedRestrictedChannel) {
+                    HorizontalDivider(
+                        color = colors.borderHairline.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                    Text(
+                        text = "开关是灰色的点不动？查看解锁步骤 ›",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.primary,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showRestrictedGuideDialog = true }
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                    )
+                }
             }
         }
 
-        // Card 2: Bounded Privacy Sandbox & Capture Logs Card
+        // Card 2: Clean Recent Recognition Records Card
         Column(
             modifier = Modifier
                 .weight(0.85f)
@@ -333,59 +301,23 @@ fun CaptureCenterScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(colors.surfaceMuted)
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    LowerPanelTab.entries.forEach { tab ->
-                        val active = tab == lowerTab
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) colors.surface else Color.Transparent)
-                                .clickable { lowerTab = tab }
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = tab.labelZh,
-                                fontSize = 11.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                color = if (active) colors.textPrimary else colors.textSecondary,
-                            )
-                        }
-                    }
-                }
-
-                if (lowerTab == LowerPanelTab.LOGS && state.recentLogs.isNotEmpty()) {
+                Text("最近识别记录", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+                if (state.recentLogs.isNotEmpty()) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clip(CircleShape)
                             .clickable(onClick = onClearLogs)
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(2.dp))
-                        Text("清空", fontSize = 10.sp, color = colors.textMuted)
+                        Text("清空", fontSize = 10.5.sp, color = colors.textMuted)
                     }
-                } else if (lowerTab == LowerPanelTab.SANDBOX) {
-                    Text(
-                        text = "填充示例",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.primary,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .clickable(onClick = onFillSandboxSample)
-                            .padding(horizontal = 6.dp, vertical = 3.dp),
-                    )
                 }
             }
             HorizontalDivider(color = colors.borderHairline)
@@ -398,69 +330,41 @@ fun CaptureCenterScreen(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                when (lowerTab) {
-                    LowerPanelTab.LOGS -> {
-                        if (state.recentLogs.isEmpty()) {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text("暂无捕获日志，点击上方「测试去重抓账」试试看", fontSize = 11.sp, color = colors.textMuted)
-                            }
-                        } else {
-                            state.recentLogs.forEach { log ->
-                                CaptureLogRow(log)
-                            }
-                        }
+                if (state.recentLogs.isEmpty()) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("暂无识别记录", fontSize = 11.5.sp, color = colors.textMuted)
                     }
-
-                    LowerPanelTab.SANDBOX -> {
-                        OutlinedTextField(
-                            value = state.sandboxInput,
-                            onValueChange = onSandboxInputChange,
-                            placeholder = { Text("输入含卡号/手机号/余额的短信，实时验证脱敏效果", fontSize = 11.sp) },
-                            minLines = 2,
-                            maxLines = 3,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = colors.primary,
-                                unfocusedBorderColor = colors.borderHairline,
-                                focusedContainerColor = colors.canvas,
-                                unfocusedContainerColor = colors.canvas,
-                                focusedTextColor = colors.textPrimary,
-                                unfocusedTextColor = colors.textPrimary,
-                            ),
-                        )
-                        if (state.sandboxInput.isNotBlank()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Color(0xFF1E1B18))
-                                    .padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(
-                                    text = "已拦截 ${state.sandboxRedactionCount} 处隐私 · ${
-                                        state.sandboxAppliedRules.joinToString("、") { it.name }.ifEmpty { "无" }
-                                    }",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFFFCD34D),
-                                )
-                                Text(
-                                    text = state.sandboxOutput,
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = Color(0xFF93C5FD),
-                                )
-                            }
-                        }
+                } else {
+                    state.recentLogs.forEach { log ->
+                        CaptureLogRow(log)
                     }
                 }
             }
         }
+    }
+
+    guideDialogChannel?.let { channel ->
+        ChannelPermissionGuideDialog(
+            channelType = channel,
+            onDismiss = { guideDialogChannel = null },
+            onProceed = {
+                guideDialogChannel = null
+                onRequestChannelSettings(channel)
+            },
+        )
+    }
+
+    if (showRestrictedGuideDialog) {
+        RestrictedSettingsGuideDialog(
+            onDismiss = { showRestrictedGuideDialog = false },
+            onOpenAppInfo = {
+                showRestrictedGuideDialog = false
+                onOpenAppDetailsSettings()
+            },
+        )
     }
 
     if (state.showEmailImportDialog) {
@@ -473,13 +377,14 @@ fun CaptureCenterScreen(
     if (state.showSmsDeniedDialog) {
         AlertDialog(
             onDismissRequest = onDismissSmsDeniedDialog,
+            containerColor = colors.surface,
             title = { Text("短信权限尚未开启", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     text = if (state.smsDeniedPermanently) {
-                        "系统已阻止再次弹窗授权（常见于拒绝后或 OriginOS 侧载拦截）。请前往应用权限管理页手动开启「短信」权限（仅监听实时 RECEIVE_SMS，不读取历史短信）。"
+                        "系统已阻止再次弹窗授权，可前往应用权限页手动开启短信权限。"
                     } else {
-                        "未授予银行短信实时接收权限，仍可正常使用手动记账、通知监听和 CSV 导入。如需自动识别银行动账短信，可前往应用权限管理页开启。"
+                        "暂不开启也可正常手动记账和导入账单，需要时可随时前往应用权限页开启。"
                     },
                     fontSize = 13.sp,
                 )
@@ -492,12 +397,12 @@ fun CaptureCenterScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
                 ) {
-                    Text("前往应用权限页")
+                    Text("打开应用信息")
                 }
             },
             dismissButton = {
                 TextButton(onClick = onDismissSmsDeniedDialog) {
-                    Text("暂不开启")
+                    Text("稍后再说")
                 }
             },
         )
@@ -526,15 +431,15 @@ private fun QuickActionChip(
             .background(colors.surface)
             .border(1.dp, colors.borderHairline, RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(14.dp))
-        Spacer(Modifier.width(4.dp))
+        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(5.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = colors.textPrimary,
             maxLines = 1,
@@ -552,8 +457,6 @@ private fun ChannelPermissionRow(
 ) {
     val colors = CalicoTheme.colors
     val (icon, tint) = channelVisual(descriptor.type)
-    val isPrivileged = descriptor.type == CaptureChannelType.ACCESSIBILITY ||
-        descriptor.type == CaptureChannelType.BANK_SMS
 
     Row(
         modifier = Modifier
@@ -575,26 +478,14 @@ private fun ChannelPermissionRow(
         Column(modifier = Modifier.weight(1f)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
                     text = descriptor.displayNameZh,
-                    fontSize = 12.5.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.textPrimary,
                 )
-                if (isPrivileged) {
-                    Text(
-                        text = "自用版",
-                        fontSize = 9.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = tint,
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(tint.copy(alpha = 0.12f))
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
                 val granted = descriptor.isPermissionGranted
                 Text(
                     text = if (granted) "已授权" else "去授权",
@@ -631,10 +522,12 @@ private fun ChannelPermissionRow(
 @Composable
 private fun CaptureLogRow(log: CaptureLogEntity) {
     val colors = CalicoTheme.colors
-    val statusColor = when (log.status) {
-        CaptureLogStatus.MERGED.name -> colors.primary
-        CaptureLogStatus.CAPTURED.name -> colors.income
-        CaptureLogStatus.DISMISSED.name -> colors.alert
+    val sourceLabel = captureSourceDisplayNameZh(log.source)
+    val (statusLabel, statusEnum) = captureLogStatusDisplay(log.status)
+    val statusColor = when (statusEnum) {
+        CaptureLogStatus.MERGED -> colors.primary
+        CaptureLogStatus.CAPTURED -> colors.income
+        CaptureLogStatus.DISMISSED -> colors.alert
         else -> colors.textMuted
     }
     Column(
@@ -642,18 +535,28 @@ private fun CaptureLogRow(log: CaptureLogEntity) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(colors.canvas)
-            .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(log.source, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
-            Text(log.status, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = statusColor)
+            Text(sourceLabel, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
+            Text(
+                text = statusLabel,
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = statusColor,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(statusColor.copy(alpha = 0.12f))
+                    .padding(horizontal = 6.dp, vertical = 1.5.dp),
+            )
         }
         Text(
-            text = log.sanitizedPreview.ifBlank { "(空摘要)" },
+            text = log.sanitizedPreview.ifBlank { "（无摘要）" },
             fontSize = 11.sp,
             color = colors.textPrimary,
             maxLines = 2,
@@ -672,6 +575,7 @@ private fun EmailImportDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = CalicoTheme.colors.surface,
         title = { Text("粘贴邮件账单解析", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -685,7 +589,7 @@ private fun EmailImportDialog(
                 OutlinedTextField(
                     value = body,
                     onValueChange = { body = it },
-                    label = { Text("邮件正文（支持多行）") },
+                    label = { Text("邮件正文") },
                     placeholder = { Text("例如：2026-12-26 Pacific Coffee spent HKD 68.00") },
                     minLines = 3,
                     maxLines = 6,
@@ -698,7 +602,7 @@ private fun EmailImportDialog(
                 onClick = { onConfirm(subject, body) },
                 colors = ButtonDefaults.buttonColors(containerColor = CalicoTheme.colors.primary),
             ) {
-                Text("解析并入库")
+                Text("解析并导入")
             }
         },
         dismissButton = {

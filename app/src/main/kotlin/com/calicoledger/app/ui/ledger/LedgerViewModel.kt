@@ -156,7 +156,7 @@ class LedgerViewModel @Inject constructor(
             it.copy(
                 manualPendingPreview = PendingCapturePreview(
                     transaction = transaction,
-                    sanitizedText = "已通过本地 PiiSanitizer 脱敏（卡号仅保留尾号，余额与手机已剥离）",
+                    sanitizedText = "已完成本地隐私脱敏（卡号仅保留尾号，余额与手机已移除）",
                     redactionCount = 0,
                     usedFallbackParser = false,
                     isMerged = transaction.mergedSources.size > 1,

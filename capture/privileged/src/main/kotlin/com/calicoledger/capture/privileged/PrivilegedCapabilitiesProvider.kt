@@ -29,14 +29,14 @@ class PrivilegedCapabilitiesProvider @Inject constructor(
         return baseProvider.getChannelDescriptors().map { descriptor ->
             when (descriptor.type) {
                 CaptureChannelType.ACCESSIBILITY -> descriptor.copy(
-                    descriptionZh = "仅监听微信支付完成页提取摘要，绝不读取聊天内容",
+                    descriptionZh = "仅识别微信支付完成页，不读聊天",
                     isAvailableInFlavor = true,
                     isPermissionGranted = isAccessibilityServiceEnabled(),
                     requiresRestrictedSettingsHint = restrictedHint,
                 )
 
                 CaptureChannelType.BANK_SMS -> descriptor.copy(
-                    descriptionZh = "仅监听实时 RECEIVE_SMS 动账短信，不读取历史短信",
+                    descriptionZh = "实时识别银行动账短信，不读历史消息",
                     isAvailableInFlavor = true,
                     isPermissionGranted = isReceiveSmsGranted(),
                     requiresRestrictedSettingsHint = restrictedHint,

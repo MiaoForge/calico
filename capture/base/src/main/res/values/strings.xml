@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="notification_listener_service_label">三花账本动账通知监听</string>
+    <string name="notification_listener_service_label">三花账本 · 通知监听</string>
 </resources>

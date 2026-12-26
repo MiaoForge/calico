@@ -195,7 +195,7 @@ class SettingsViewModel @Inject constructor(
                 it.copy(
                     apiKeyInput = "",
                     hasStoredApiKey = hasStored,
-                    statusMessage = "AI 配置已保存（密钥已通过 Android Keystore 加密存储）",
+                    statusMessage = "AI 设置已保存，密钥已加密存储",
                 )
             }
         }

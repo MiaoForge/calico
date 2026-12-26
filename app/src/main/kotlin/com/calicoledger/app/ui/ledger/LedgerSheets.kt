@@ -135,7 +135,7 @@ fun AutoCaptureConfirmSheet(
                 Text(
                     text = buildString {
                         if (preview.isMerged) append("已自动合并去重 · ")
-                        append(if (preview.usedFallbackParser) "本地正则兜底解析" else "AI 结构化解析")
+                        append(if (preview.usedFallbackParser) "自动识别" else "AI 智能识别")
                     },
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,

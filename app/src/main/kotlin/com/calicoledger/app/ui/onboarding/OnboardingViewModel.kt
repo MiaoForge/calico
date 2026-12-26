@@ -8,13 +8,8 @@ import com.calicoledger.app.data.UserPreferencesRepository
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
-import com.calicoledger.core.database.repository.LedgerRepository
-import com.calicoledger.core.model.CaptureSource
 import com.calicoledger.core.model.CurrencyCode
-import com.calicoledger.core.model.CurrencyConverter
 import com.calicoledger.core.model.MoneyAmount
-import com.calicoledger.core.model.Transaction
-import com.calicoledger.core.model.TransactionCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -30,7 +25,6 @@ data class OnboardingUiState(
     val secondaryCurrency: CurrencyCode = CurrencyCode.HKD,
     val budgetInput: String = "8000",
     val permissionChannels: List<CaptureChannelDescriptor> = emptyList(),
-    val includeSampleData: Boolean = false,
     val showSmsDeniedDialog: Boolean = false,
     val smsDeniedPermanently: Boolean = false,
     val statusMessage: String? = null,
@@ -44,7 +38,6 @@ data class OnboardingUiState(
 class OnboardingViewModel @Inject constructor(
     private val capabilitiesProvider: CaptureCapabilitiesProvider,
     private val preferencesRepository: UserPreferencesRepository,
-    private val ledgerRepository: LedgerRepository,
 ) : ViewModel() {
 
     private var previousGrants: Map<CaptureChannelType, Boolean> = emptyMap()
@@ -147,10 +140,6 @@ class OnboardingViewModel @Inject constructor(
         _uiState.update { it.copy(budgetInput = value) }
     }
 
-    fun setIncludeSampleData(include: Boolean) {
-        _uiState.update { it.copy(includeSampleData = include) }
-    }
-
     fun nextStep() {
         _uiState.update { it.copy(stepIndex = (it.stepIndex + 1).coerceAtMost(LAST_STEP)) }
     }
@@ -193,110 +182,9 @@ class OnboardingViewModel @Inject constructor(
                 preferencesRepository.setChannelEnabled(descriptor.type, true)
             }
 
-            if (state.includeSampleData) {
-                seedSampleTransactions(state.primaryCurrency)
-            }
-
             preferencesRepository.setOnboardingCompleted(true)
             _uiState.update { it.copy(isFinishing = false, stepIndex = 0) }
         }
-    }
-
-    private suspend fun seedSampleTransactions(primaryCurrency: CurrencyCode) {
-        val now = System.currentTimeMillis()
-        ledgerRepository.ensureDefaultRatesSeeded(now)
-        val converter = CurrencyConverter(
-            rates = ledgerRepository.getCurrencyRates(),
-            pivotCurrency = primaryCurrency,
-        )
-
-        fun sample(
-            id: String,
-            offsetMs: Long,
-            amountMinor: Long,
-            currency: CurrencyCode,
-            merchant: String,
-            category: TransactionCategory,
-            account: String,
-            sources: List<CaptureSource>,
-            note: String? = null,
-        ): Transaction {
-            val snap = converter.convert(MoneyAmount(amountMinor, currency), primaryCurrency)
-                ?: converter.convertWithSnapshot(MoneyAmount(amountMinor, currency), primaryCurrency, "1")
-            return Transaction(
-                id = id,
-                originalAmountMinor = snap.originalAmount.minorUnits,
-                originalCurrency = snap.originalAmount.currency,
-                fxRateSnapshot = snap.fxRateSnapshot,
-                primaryAmountMinor = snap.primaryAmount.minorUnits,
-                primaryCurrency = snap.primaryAmount.currency,
-                merchant = merchant,
-                category = category,
-                account = account,
-                mergedSources = sources,
-                timestampEpochMs = now - offsetMs,
-                note = note,
-                isConfirmed = true,
-                isExpense = true,
-            )
-        }
-
-        ledgerRepository.importTransactions(
-            listOf(
-                sample(
-                    id = "sample-hkd-coffee",
-                    offsetMs = 3_600_000L,
-                    amountMinor = 6800L,
-                    currency = CurrencyCode.HKD,
-                    merchant = "翠华茶餐厅 (中环店)",
-                    category = TransactionCategory.FOOD,
-                    account = "汇丰银行信用卡 ****3319",
-                    sources = listOf(CaptureSource.WECHAT_NOTIFICATION, CaptureSource.BANK_SMS),
-                    note = "港币午餐自动去重",
-                ),
-                sample(
-                    id = "sample-wx-starbucks",
-                    offsetMs = 86_400_000L,
-                    amountMinor = 4250L,
-                    currency = CurrencyCode.CNY,
-                    merchant = "星巴克咖啡 (静安寺店)",
-                    category = TransactionCategory.FOOD,
-                    account = "微信零钱",
-                    sources = listOf(CaptureSource.WECHAT_NOTIFICATION),
-                ),
-                sample(
-                    id = "sample-ali-hema",
-                    offsetMs = 2 * 86_400_000L,
-                    amountMinor = 15680L,
-                    currency = CurrencyCode.CNY,
-                    merchant = "盒马鲜生",
-                    category = TransactionCategory.DAILY,
-                    account = "花呗",
-                    sources = listOf(CaptureSource.ALIPAY_NOTIFICATION),
-                ),
-                sample(
-                    id = "sample-usd-netflix",
-                    offsetMs = 3 * 86_400_000L,
-                    amountMinor = 1299L,
-                    currency = CurrencyCode.USD,
-                    merchant = "Netflix",
-                    category = TransactionCategory.ENTERTAINMENT,
-                    account = "招商银行信用卡 ****8842",
-                    sources = listOf(CaptureSource.EMAIL_BILL),
-                    note = "月度订阅",
-                ),
-                sample(
-                    id = "sample-didi",
-                    offsetMs = 4 * 86_400_000L,
-                    amountMinor = 3650L,
-                    currency = CurrencyCode.CNY,
-                    merchant = "滴滴出行",
-                    category = TransactionCategory.TRANSPORT,
-                    account = "支付宝",
-                    sources = listOf(CaptureSource.ALIPAY_NOTIFICATION),
-                ),
-            ),
-        )
     }
 
     companion object {

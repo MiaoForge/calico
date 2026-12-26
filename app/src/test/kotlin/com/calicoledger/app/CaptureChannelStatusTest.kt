@@ -2,8 +2,11 @@ package com.calicoledger.app
 
 import com.calicoledger.app.data.UserPreferences
 import com.calicoledger.app.ui.components.CaptureChannelStatusCalculator
+import com.calicoledger.app.ui.components.captureLogStatusDisplay
+import com.calicoledger.app.ui.components.captureSourceDisplayNameZh
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
+import com.calicoledger.core.database.entity.CaptureLogStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -79,5 +82,17 @@ class CaptureChannelStatusTest {
                 enabledChannels = userEnabledWithRevokedNotif,
             ),
         )
+    }
+
+    @Test
+    fun mapsInternalCaptureEnumsToCleanChineseLabels() {
+        assertEquals("微信支付", captureSourceDisplayNameZh("WECHAT_NOTIFICATION"))
+        assertEquals("银行短信", captureSourceDisplayNameZh("BANK_SMS"))
+        assertEquals("自动识别", captureSourceDisplayNameZh("UNKNOWN"))
+
+        assertEquals("已记账" to CaptureLogStatus.CAPTURED, captureLogStatusDisplay("CAPTURED"))
+        assertEquals("已合并" to CaptureLogStatus.MERGED, captureLogStatusDisplay("MERGED"))
+        assertEquals("已跳过" to CaptureLogStatus.IGNORED, captureLogStatusDisplay("IGNORED"))
+        assertEquals("已忽略" to CaptureLogStatus.DISMISSED, captureLogStatusDisplay("DISMISSED"))
     }
 }

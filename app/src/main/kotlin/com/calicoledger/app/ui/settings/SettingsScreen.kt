@@ -2,6 +2,7 @@ package com.calicoledger.app.ui.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
@@ -57,10 +59,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.BuildConfig
@@ -97,6 +99,9 @@ fun SettingsScreen(
     onImportCsvText: (String) -> Unit,
     onJumpToCapture: () -> Unit,
     onReplayOnboarding: () -> Unit,
+    onDebugSimulateCapture: () -> Unit,
+    onDebugSimulateDedup: () -> Unit,
+    onDebugLoadSamples: () -> Unit,
     onDismissStatus: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -106,6 +111,7 @@ fun SettingsScreen(
 
     var editingBudget by remember { mutableStateOf(false) }
     var editingRate by remember { mutableStateOf<CurrencyRate?>(null) }
+    var debugExpanded by remember { mutableStateOf(false) }
 
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv"),
@@ -147,23 +153,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("小金库设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
-            Text(
-                text = "v${BuildConfig.VERSION_NAME}",
-                fontSize = 10.sp,
-                fontFamily = FontFamily.Monospace,
-                color = colors.textSecondary,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.surfaceMuted)
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-        }
+        Text("小金库设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
 
         // Warm Gradient Vault Hero Status Card
         Column(
@@ -187,31 +177,12 @@ fun SettingsScreen(
                         .border(1.5.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(15.dp)),
                 )
                 Column {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text("三花的小金库", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        Text(
-                            text = "AES-256",
-                            fontSize = 9.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = Color.White,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .background(Color.White.copy(alpha = 0.22f))
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        )
-                    }
+                    Text("三花的小金库", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = if (state.isStoreCompliant) {
-                            "storeCompliant · 商店合规轻量构建"
-                        } else {
-                            "personalFull · 全权限自动捕获构建"
-                        },
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.85f),
+                        text = "本地隐私记账 · 已守护 ${state.transactionCount} 笔",
+                        style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Normal),
+                        color = Color.White.copy(alpha = 0.88f),
                     )
                 }
             }
@@ -220,19 +191,14 @@ fun SettingsScreen(
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "已守护 ${state.transactionCount} 笔账单",
-                    style = TabularAmountStyle.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
-                    color = Color.White.copy(alpha = 0.92f),
-                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clickable(onClick = onJumpToCapture),
                 ) {
-                    Text("管理顺风耳", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFDE68A))
+                    Text("管理自动记账", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFFFDE68A))
                     Icon(
                         imageVector = Icons.Rounded.ChevronRight,
                         contentDescription = null,
@@ -305,7 +271,7 @@ fun SettingsScreen(
                     ) {
                         Column {
                             Text("月度预算", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
-                            Text("修改主/副币绝不篡改历史锁定金额", fontSize = 10.sp, color = colors.textMuted)
+                            Text("历史账单按记账时汇率锁定", fontSize = 10.sp, color = colors.textMuted)
                         }
                         Text(
                             text = "${MoneyAmount(state.monthlyBudgetMinor, state.primaryCurrency).toDisplayString()} ›",
@@ -409,16 +375,16 @@ fun SettingsScreen(
 
                 HorizontalDivider(color = colors.borderHairline)
 
-                // Section 3: AI Configuration
-                SettingsSection(title = "AI 模型配置（兼容本地与云端）") {
+                // Section 3: AI Assistant
+                SettingsSection(title = "AI 助手") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("启用 AI 增强解析与洞察", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
-                            Text("关闭或离线时自动降级本地正则与精确统计", fontSize = 10.sp, color = colors.textMuted)
+                            Text("启用 AI 辅助解析与洞察", fontSize = 12.5.sp, fontWeight = FontWeight.Medium, color = colors.textPrimary)
+                            Text("关闭时使用本地规则自动分类", fontSize = 10.sp, color = colors.textMuted)
                         }
                         Spacer(Modifier.width(8.dp))
                         CalicoSwitch(
@@ -427,15 +393,10 @@ fun SettingsScreen(
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PresetUrlChip("本地 127.0.0.1:8184") { onAiBaseUrlChange("http://127.0.0.1:8184") }
-                        PresetUrlChip("模拟器 10.0.2.2:8184") { onAiBaseUrlChange("http://10.0.2.2:8184") }
-                    }
-
                     OutlinedTextField(
                         value = state.aiBaseUrlInput,
                         onValueChange = onAiBaseUrlChange,
-                        label = { Text("服务地址 (Base URL)") },
+                        label = { Text("服务地址") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -445,7 +406,7 @@ fun SettingsScreen(
                     OutlinedTextField(
                         value = state.aiModelInput,
                         onValueChange = onAiModelChange,
-                        label = { Text("模型名称 (Model ID)") },
+                        label = { Text("模型名称") },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth(),
@@ -502,7 +463,7 @@ fun SettingsScreen(
                                 CircularProgressIndicator(strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(6.dp))
                             }
-                            Text("测试连接并获取模型", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                            Text("测试连接", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Button(
                             onClick = onSaveAiSettings,
@@ -576,8 +537,8 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Rounded.Shield, contentDescription = null, tint = colors.primary, modifier = Modifier.size(15.dp))
                         Text(
-                            text = "所有账单默认仅存本机 Room 数据库；API Key 经 Android Keystore AES-GCM 加密；AI 请求强制端侧脱敏（卡号仅留尾号，余额/手机/身份证零上传）。",
-                            fontSize = 10.sp,
+                            text = "账单默认仅存在本机；密钥加密保存；发送到 AI 的内容会自动移除余额、手机号和证件号。",
+                            fontSize = 10.5.sp,
                             lineHeight = 15.sp,
                             color = colors.textSecondary,
                         )
@@ -589,6 +550,69 @@ fun SettingsScreen(
                     ) {
                         Text("重新查看新手引导", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
+
+                    if (BuildConfig.DEBUG) {
+                        HorizontalDivider(color = colors.borderHairline, modifier = Modifier.padding(top = 4.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { debugExpanded = !debugExpanded }
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "调试工具（仅 Debug）",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.textMuted,
+                            )
+                            Icon(
+                                imageVector = if (debugExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        AnimatedVisibility(visible = debugExpanded) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                OutlinedButton(
+                                    onClick = onDebugSimulateCapture,
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("模拟抓账", fontSize = 10.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = onDebugSimulateDedup,
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("模拟去重", fontSize = 10.5.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = onDebugLoadSamples,
+                                    shape = CircleShape,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("示例账单", fontSize = 10.5.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = "三花账本 v${BuildConfig.VERSION_NAME}",
+                        fontSize = 10.sp,
+                        color = colors.textMuted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                    )
                 }
             }
         }
@@ -713,22 +737,6 @@ private fun CurrencyDropdownCard(
             }
         }
     }
-}
-
-@Composable
-private fun PresetUrlChip(label: String, onClick: () -> Unit) {
-    val colors = CalicoTheme.colors
-    Text(
-        text = label,
-        fontSize = 10.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.primary,
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(colors.primary.copy(alpha = 0.1f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 4.dp),
-    )
 }
 
 @Composable
