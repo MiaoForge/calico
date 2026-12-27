@@ -163,6 +163,11 @@ class RegexExpenseParser {
             CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> "微信支付"
             CaptureSource.ALIPAY_NOTIFICATION, CaptureSource.ALIPAY_ACCESSIBILITY -> "支付宝"
             CaptureSource.BANK_NOTIFICATION, CaptureSource.BANK_SMS -> "银行卡"
+            CaptureSource.SCREENSHOT_OCR -> when {
+                text.contains("支付宝") || text.contains("Alipay", ignoreCase = true) -> "支付宝"
+                text.contains("微信") || text.contains("WeChat", ignoreCase = true) -> "微信支付"
+                else -> "未知账户"
+            }
             else -> "未知账户"
         }
     }
@@ -301,7 +306,8 @@ class RegexExpenseParser {
         private val LEADING_NOISE_REGEX = Regex("^(?:消费|支付|付款|扣款|交易金额|金额|商户)[:：\\s]*")
 
         private val CARD_TAIL_EXTRACT_REGEX = Regex(
-            pattern = "\\*{4}(\\d{3,4})|尾[号號]\\s*(\\d{3,4})|(?:BOCHK|HSBC)\\((\\d{3,4})\\)",
+            pattern = "\\*{4}(\\d{3,4})|尾[号號]\\s*(\\d{3,4})|" +
+                "(?:BOCHK|HSBC|储蓄卡|儲蓄卡|信用卡|借记卡|借記卡|银行卡|銀行卡|白金卡|银行|銀行)\\s*[(\uff08](\\d{3,4})[)\uff09]",
             option = RegexOption.IGNORE_CASE,
         )
 
@@ -310,8 +316,10 @@ class RegexExpenseParser {
             "零钱通",
             "微信零钱",
             "支付宝余额",
+            "账户余额",
             "余额宝",
             "花呗",
+            "亲情卡",
             "八达通",
             "Apple Pay",
         )

@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import com.calicoledger.capture.base.CaptureDiagRecorder
 import com.calicoledger.capture.base.ScreenshotBillParser
+import com.calicoledger.capture.base.ScreenshotParseResult
+import com.calicoledger.capture.base.ScreenshotRejectReason
 import com.calicoledger.core.model.RawCaptureEvent
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
@@ -22,6 +24,7 @@ import kotlin.coroutines.resumeWithException
 data class ScreenshotOcrOutcome(
     val event: RawCaptureEvent?,
     val lineCount: Int,
+    val rejectReason: ScreenshotRejectReason? = null,
     val error: String? = null,
 )
 
@@ -80,10 +83,18 @@ class MlKitScreenshotOcrEngine @Inject constructor(
                 }
         }
         val lines = orderLinesVisually(resultText.textBlocks.flatMap { block -> block.lines })
-        val event = screenshotBillParser.parseOcrLines(lines, timestampEpochMs)
+        val parseResult = screenshotBillParser.parseOcrLinesDetailed(lines, timestampEpochMs)
+        val event = (parseResult as? ScreenshotParseResult.Matched)?.event
+        val rejectReason = (parseResult as? ScreenshotParseResult.Rejected)?.reason
         // Privacy-safe metadata only; never log OCR text, merchants, or amounts.
-        diagRecorder.record("ocr $sourceTag lines=${lines.size} matched=${event != null}")
-        return ScreenshotOcrOutcome(event = event, lineCount = lines.size)
+        diagRecorder.record(
+            "ocr $sourceTag lines=${lines.size} matched=${event != null} reason=${rejectReason?.name ?: "OK"}",
+        )
+        return ScreenshotOcrOutcome(
+            event = event,
+            lineCount = lines.size,
+            rejectReason = rejectReason,
+        )
     }
 
     /**

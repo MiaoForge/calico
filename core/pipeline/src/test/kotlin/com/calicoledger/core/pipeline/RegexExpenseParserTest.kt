@@ -186,6 +186,29 @@ class RegexExpenseParserTest {
     }
 
     @Test
+    fun parsesScreenshotOcrAlipayAccountsAndBankCardTails() {
+        val bankCard = sanitizeAndParse(
+            raw = "截图识别账单：支付宝：付款成功，商户：星巴克咖啡，实付¥28.50，付款方式：招商银行储蓄卡(1234)",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(bankCard)
+        assertEquals(2850L, bankCard?.originalAmountMinor)
+        assertEquals("星巴克咖啡", bankCard?.merchant)
+        assertEquals("招商银行储蓄卡 ****1234", bankCard?.account)
+        assertTrue(bankCard?.isExpense == true)
+
+        val fallbackAlipayAccount = sanitizeAndParse(
+            raw = "截图识别账单：支付宝：付款成功，商户：美团，实付¥50",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(fallbackAlipayAccount)
+        assertEquals(5000L, fallbackAlipayAccount?.originalAmountMinor)
+        assertEquals("美团", fallbackAlipayAccount?.merchant)
+        assertEquals("支付宝", fallbackAlipayAccount?.account)
+        assertTrue(fallbackAlipayAccount?.isExpense == true)
+    }
+
+    @Test
     fun rejectsNonTransactionMessages() {
         val noiseSamples = listOf(
             "【招商银行】您的验证码为824193，5分钟内有效。",

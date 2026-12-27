@@ -1,6 +1,13 @@
 package com.calicoledger.capture.base
 
 import com.calicoledger.core.model.CaptureSource
+import com.calicoledger.core.model.CurrencyCode
+import com.calicoledger.core.model.CurrencyConverter
+import com.calicoledger.core.model.TransactionCategory
+import com.calicoledger.core.pipeline.CapturePipeline
+import com.calicoledger.core.pipeline.CapturePipelineResult
+import com.calicoledger.core.pipeline.DeduplicationResult
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -63,6 +70,7 @@ class ScreenshotBillParserTest {
         assertNotNull(event)
         assertFalse("Must never extract 'Name' from 'Merchant Name': ${event?.rawText}", event?.rawText?.contains("商户：Name") == true)
         assertTrue("Expected real merchant in ${event?.rawText}", event?.rawText?.contains("拼多多平台商户") == true)
+        assertTrue("Expected real account BOCHK(9981) in ${event?.rawText}", event?.rawText?.contains("BOCHK(9981)") == true)
     }
 
     @Test
@@ -113,6 +121,296 @@ class ScreenshotBillParserTest {
         assertNotNull(bankReceipt)
         assertTrue(bankReceipt?.rawText?.contains("港幣 128.00") == true)
         assertTrue(bankReceipt?.rawText?.contains("翠华茶餐厅(中环店)") == true)
+    }
+
+    @Test
+    fun parsesRealAlipayBillDetailWithoutAlipayLiteralAndPrefersTopMerchantOverProductDesc() = runTest {
+        val lines = listOf(
+            "9:41",
+            "5G",
+            "100%",
+            "<",
+            "账单详情",
+            "星巴克咖啡",
+            "-28.50",
+            "交易成功",
+            "付款方式",
+            "招商银行储蓄卡(1234) >",
+            "商品说明",
+            "拿铁咖啡大杯",
+            "账单分类",
+            "餐饮美食 >",
+            "创建时间",
+            "2026-12-27 14:23:10",
+            "订单号",
+            "2026122722001488991234567890",
+            "商户订单号",
+            "T200P1234567890123456",
+            "标签和备注",
+            "添加",
+            "对此订单有疑问",
+            "查看往来记录",
+            "申请退款",
+        )
+
+        val result = parser.parseOcrLinesDetailed(lines, baseTime)
+        assertTrue("Expected Matched but got $result", result is ScreenshotParseResult.Matched)
+        val event = (result as ScreenshotParseResult.Matched).event
+        assertTrue("Expected Alipay prefix in ${event.rawText}", event.rawText.startsWith("支付宝：付款成功"))
+        assertTrue("Expected top merchant 星巴克咖啡 in ${event.rawText}", event.rawText.contains("商户：星巴克咖啡"))
+        assertTrue("Expected ¥28.50 in ${event.rawText}", event.rawText.contains("实付¥28.50"))
+        assertTrue("Expected 招商银行储蓄卡(1234) in ${event.rawText}", event.rawText.contains("招商银行储蓄卡(1234)"))
+
+        // Verify end-to-end through PiiSanitizer + RegexExpenseParser.
+        val pipeline = CapturePipeline(
+            primaryCurrency = CurrencyCode.CNY,
+            currencyConverter = CurrencyConverter(emptyList()),
+        )
+        val pipelineResult = pipeline.process(event)
+        assertTrue("Expected Captured but got $pipelineResult", pipelineResult is CapturePipelineResult.Captured)
+        val txn = ((pipelineResult as CapturePipelineResult.Captured).deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("星巴克咖啡", txn.merchant)
+        assertEquals(2850L, txn.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, txn.originalCurrency)
+        assertTrue(txn.isExpense)
+        assertEquals(TransactionCategory.FOOD, txn.category)
+        assertEquals("招商银行储蓄卡 ****1234", txn.account)
+    }
+
+    @Test
+    fun parsesAlipaySplitAmountTokensFullWidthMinusAndIntegerAmounts() = runTest {
+        val pipeline = CapturePipeline(
+            primaryCurrency = CurrencyCode.CNY,
+            currencyConverter = CurrencyConverter(emptyList()),
+        )
+
+        // Split "-28" + ".50" with 等待确认收货 and scrolled past top bar (no "账单详情" or "支付宝").
+        val splitDecimalLines = listOf(
+            "12:30",
+            "1.2KB/s",
+            "4G",
+            "85%",
+            "美团",
+            "-28",
+            ".50",
+            "等待确认收货",
+            "付款方式",
+            "余额宝",
+            "商品说明",
+            "美团外卖订单",
+            "账单分类",
+            "餐饮美食",
+            "创建时间",
+            "2026-12-27 12:15:00",
+        )
+        val splitEvent = parser.parseOcrLines(splitDecimalLines, baseTime)
+        assertNotNull(splitEvent)
+        val splitCaptured = pipeline.process(splitEvent!!) as CapturePipelineResult.Captured
+        val splitTxn = (splitCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("美团", splitTxn.merchant)
+        assertEquals(2850L, splitTxn.originalAmountMinor)
+        assertTrue(splitTxn.isExpense)
+        assertEquals("余额宝", splitTxn.account)
+
+        // Full-width minus + space + integer amount ("－ 50") with 花呗.
+        val integerLines = listOf(
+            "账单详情",
+            "中国移动",
+            "－ 50",
+            "交易成功",
+            "付款方式",
+            "花呗",
+            "商品说明",
+            "话费充值",
+            "创建时间",
+            "2026-12-27 09:10:00",
+        )
+        val intEvent = parser.parseOcrLines(integerLines, baseTime)
+        assertNotNull(intEvent)
+        val intCaptured = pipeline.process(intEvent!!) as CapturePipelineResult.Captured
+        val intTxn = (intCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("中国移动", intTxn.merchant)
+        assertEquals(5000L, intTxn.originalAmountMinor)
+        assertTrue(intTxn.isExpense)
+        assertEquals("花呗", intTxn.account)
+
+        // Split ["¥", "-", "18", ".90"] with structural labels only (no explicit receipt marker).
+        val structuralOnlyLines = listOf(
+            "瑞幸咖啡(科技园店)",
+            "¥",
+            "-",
+            "18",
+            ".90",
+            "付款方式",
+            "账户余额",
+            "商品说明",
+            "生椰拿铁",
+            "创建时间",
+            "2026-12-27 08:30:00",
+            "订单号",
+            "2026122722001488991234567891",
+        )
+        val structuralEvent = parser.parseOcrLines(structuralOnlyLines, baseTime)
+        assertNotNull(structuralEvent)
+        val structuralCaptured = pipeline.process(structuralEvent!!) as CapturePipelineResult.Captured
+        val structuralTxn = (structuralCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("瑞幸咖啡(科技园店)", structuralTxn.merchant)
+        assertEquals(1890L, structuralTxn.originalAmountMinor)
+        assertTrue(structuralTxn.isExpense)
+        assertEquals("支付宝余额", structuralTxn.account)
+    }
+
+    @Test
+    fun parsesAlipayIncomeAndRefundDirectionsAccurately() = runTest {
+        val pipeline = CapturePipeline(
+            primaryCurrency = CurrencyCode.CNY,
+            currencyConverter = CurrencyConverter(emptyList()),
+        )
+
+        val incomeLines = listOf(
+            "9:41",
+            "账单详情",
+            "张小明",
+            "+",
+            "200",
+            ".00",
+            "交易成功",
+            "收款方式",
+            "账户余额",
+            "账单分类",
+            "转账红包",
+            "创建时间",
+            "2026-12-27 18:00:00",
+        )
+        val incomeEvent = parser.parseOcrLines(incomeLines, baseTime)
+        assertNotNull(incomeEvent)
+        assertTrue("Expected 收款 in ${incomeEvent?.rawText}", incomeEvent?.rawText?.contains("收款¥200.00") == true)
+        val incomeCaptured = pipeline.process(incomeEvent!!) as CapturePipelineResult.Captured
+        val incomeTxn = (incomeCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("张小明", incomeTxn.merchant)
+        assertEquals(20000L, incomeTxn.originalAmountMinor)
+        assertFalse("Income must have isExpense=false", incomeTxn.isExpense)
+        assertEquals(TransactionCategory.INCOME, incomeTxn.category)
+        assertEquals("支付宝余额", incomeTxn.account)
+
+        val outgoingTransferLines = listOf(
+            "账单详情",
+            "李小红",
+            "-120.00",
+            "对方已收款",
+            "付款方式",
+            "余额宝",
+            "对方账户",
+            "138****5678",
+            "创建时间",
+            "2026-12-27 19:00:00",
+        )
+        val outgoingEvent = parser.parseOcrLines(outgoingTransferLines, baseTime)
+        assertNotNull(outgoingEvent)
+        val outgoingCaptured = pipeline.process(outgoingEvent!!) as CapturePipelineResult.Captured
+        val outgoingTxn = (outgoingCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("李小红", outgoingTxn.merchant)
+        assertEquals(12000L, outgoingTxn.originalAmountMinor)
+        assertTrue("对方已收款 must be expense", outgoingTxn.isExpense)
+    }
+
+    @Test
+    fun doesNotSkipAmountWhenMerchantContainsRateOrBalanceWalletName() {
+        val emiratesBill = parser.parseOcrLines(
+            listOf(
+                "账单详情",
+                "Emirates",
+                "-1,280.00",
+                "交易成功",
+                "付款方式",
+                "余额宝",
+                "创建时间",
+                "2026-12-27 10:00:00",
+            ),
+            baseTime,
+        )
+        assertNotNull(emiratesBill)
+        assertTrue(emiratesBill?.rawText?.contains("商户：Emirates") == true)
+        assertTrue(emiratesBill?.rawText?.contains("实付¥1,280.00") == true)
+
+        val transitBill = parser.parseOcrLines(
+            listOf(
+                "账单详情",
+                "上海公共交通卡",
+                "-4.00",
+                "交易成功",
+                "付款方式",
+                "花呗",
+                "创建时间",
+                "2026-12-27 08:15:00",
+            ),
+            baseTime,
+        )
+        assertNotNull(transitBill)
+        assertTrue(transitBill?.rawText?.contains("商户：上海公共交通卡") == true)
+    }
+
+    @Test
+    fun reportsSpecificRejectionReasonsForEmptyChatUnsupportedMissingAmountAndMissingMerchant() {
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.NO_OCR_TEXT),
+            parser.parseOcrLinesDetailed(listOf("  ", ""), baseTime),
+        )
+
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.CHAT_SCREEN_DETECTED),
+            parser.parseOcrLinesDetailed(
+                listOf("张三", "刚刚支付成功¥42.50", "按住 说话", "发消息"),
+                baseTime,
+            ),
+        )
+
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE),
+            parser.parseOcrLinesDetailed(
+                listOf("Wi-Fi", "Bluetooth", "Display & Brightness", "Battery 85%"),
+                baseTime,
+            ),
+        )
+
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE),
+            parser.parseOcrLinesDetailed(
+                listOf("今日天气晴", "气温 24℃", "微风"),
+                baseTime,
+            ),
+        )
+
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.MISSING_AMOUNT),
+            parser.parseOcrLinesDetailed(
+                listOf("账单详情", "星巴克咖啡", "交易成功", "付款方式", "花呗"),
+                baseTime,
+            ),
+        )
+
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.MISSING_MERCHANT),
+            parser.parseOcrLinesDetailed(
+                listOf(
+                    "9:41",
+                    "中国联通",
+                    "5G",
+                    "100%",
+                    "账单详情",
+                    "-28.50",
+                    "交易成功",
+                    "付款方式",
+                    "花呗",
+                    "账单分类",
+                    "餐饮美食",
+                    "商户订单号",
+                    "T200P1234567890123456",
+                    "对此订单有疑问",
+                ),
+                baseTime,
+            ),
+        )
     }
 
     @Test

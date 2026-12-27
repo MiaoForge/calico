@@ -19,6 +19,7 @@ import com.calicoledger.capture.base.CaptureDiagRecorder
 import com.calicoledger.capture.base.CaptureEventBus
 import com.calicoledger.capture.base.ScreenSnapshotCapturer
 import com.calicoledger.capture.base.ScreenSnapshotResult
+import com.calicoledger.capture.base.ScreenshotRejectReason
 import com.calicoledger.core.ai.LedgerAiParser
 import com.calicoledger.core.database.entity.CaptureLogEntity
 import com.calicoledger.core.database.entity.CaptureLogStatus
@@ -70,6 +71,12 @@ data class ScreenshotImportSummary(
     val capturedCount: Int,
     val mergedCount: Int,
     val ignoredCount: Int,
+    val primaryRejectReason: ScreenshotRejectReason? = null,
+)
+
+data class CaptureImportNotice(
+    val message: String,
+    val isWarning: Boolean = false,
 )
 
 sealed interface ScreenEnrichOutcome {
@@ -90,6 +97,76 @@ object ScreenEnrichRouter {
         preview == null -> ScreenEnrichOutcome.NoBillDetected(NO_BILL_MESSAGE)
         preview.isMerged -> ScreenEnrichOutcome.Enriched(preview)
         else -> ScreenEnrichOutcome.CapturedNew(preview)
+    }
+
+    fun resolveNoBillMessage(
+        rejectReason: ScreenshotRejectReason?,
+        error: String? = null,
+        forLiveScreen: Boolean = false,
+    ): String {
+        if (!error.isNullOrBlank()) {
+            return if (forLiveScreen) {
+                "识屏文字提取失败，请稍后重试或使用截图导入"
+            } else {
+                "读取或离线识别截图失败，请重新选择清晰的账单截图"
+            }
+        }
+        return when (rejectReason) {
+            ScreenshotRejectReason.NO_OCR_TEXT ->
+                if (forLiveScreen) {
+                    "当前屏幕未检测到文字，请打开清晰的支付凭证或账单详情页再试"
+                } else {
+                    "图片中未识别到文字，请确认截图清晰且包含账单内容"
+                }
+
+            ScreenshotRejectReason.CHAT_SCREEN_DETECTED ->
+                if (forLiveScreen) {
+                    "当前为聊天界面，请切换至支付凭证或账单详情页再试"
+                } else {
+                    "检测到聊天界面截图，暂不支持从聊天页识账，请截取支付凭证或账单详情页"
+                }
+
+            ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE ->
+                if (forLiveScreen) {
+                    "当前页面不是支持的支付凭证或账单详情页，请打开支付宝/微信/银行账单详情页"
+                } else {
+                    "当前截图不是支持的支付凭证或账单详情页，请在支付宝/微信/银行账单详情页截图"
+                }
+
+            ScreenshotRejectReason.MISSING_AMOUNT ->
+                if (forLiveScreen) {
+                    "已识别到账单页面，但未识别到交易金额，请滚动到包含金额的区域再试"
+                } else {
+                    "已识别到账单页面，但未识别到交易金额，请完整截取包含金额的账单详情页"
+                }
+
+            ScreenshotRejectReason.MISSING_MERCHANT ->
+                if (forLiveScreen) {
+                    "已识别到账单金额，但未识别到商户名称，请滚动到包含商户或收款方的区域再试"
+                } else {
+                    "已识别到账单金额，但未识别到商户名称，请完整截取包含商户或收款方的账单详情页"
+                }
+
+            null ->
+                if (forLiveScreen) {
+                    NO_BILL_MESSAGE
+                } else {
+                    "已识别截图文字，但账单信息或汇率配置不完整，请截取完整账单详情页后重试"
+                }
+        }
+    }
+
+    fun pickMostInformativeRejectReason(reasons: List<ScreenshotRejectReason>): ScreenshotRejectReason? {
+        if (reasons.isEmpty()) return null
+        return reasons.minByOrNull { reason ->
+            when (reason) {
+                ScreenshotRejectReason.MISSING_MERCHANT -> 0
+                ScreenshotRejectReason.MISSING_AMOUNT -> 1
+                ScreenshotRejectReason.CHAT_SCREEN_DETECTED -> 2
+                ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE -> 3
+                ScreenshotRejectReason.NO_OCR_TEXT -> 4
+            }
+        }
     }
 }
 
@@ -120,8 +197,8 @@ class CaptureIngestionManager @Inject constructor(
     private val _latestPendingPreview = MutableStateFlow<PendingCapturePreview?>(null)
     val latestPendingPreview: StateFlow<PendingCapturePreview?> = _latestPendingPreview.asStateFlow()
 
-    private val _importNotice = MutableStateFlow<String?>(null)
-    val importNotice: StateFlow<String?> = _importNotice.asStateFlow()
+    private val _importNotice = MutableStateFlow<CaptureImportNotice?>(null)
+    val importNotice: StateFlow<CaptureImportNotice?> = _importNotice.asStateFlow()
 
     fun clearImportNotice() {
         _importNotice.value = null
@@ -280,7 +357,13 @@ class CaptureIngestionManager @Inject constructor(
                     }
                 }
                 val event = ocrOutcome.event
-                    ?: return ScreenEnrichOutcome.NoBillDetected(ScreenEnrichRouter.NO_BILL_MESSAGE)
+                    ?: return ScreenEnrichOutcome.NoBillDetected(
+                        ScreenEnrichRouter.resolveNoBillMessage(
+                            rejectReason = ocrOutcome.rejectReason,
+                            error = ocrOutcome.error,
+                            forLiveScreen = true,
+                        ),
+                    )
                 val preview = processEvent(
                     event = event,
                     respectChannelToggle = false,
@@ -311,11 +394,17 @@ class CaptureIngestionManager @Inject constructor(
         var ignoredCount = 0
         var lastMergedMerchant: String? = null
         var lastCapturedMerchant: String? = null
+        val rejectReasons = mutableListOf<ScreenshotRejectReason>()
+        var firstOcrError: String? = null
         for (uri in uris) {
             val outcome = screenshotOcrEngine.extractBillEvent(uri)
             val event = outcome.event
             if (event == null) {
                 ignoredCount++
+                outcome.rejectReason?.let { rejectReasons.add(it) }
+                if (firstOcrError == null && !outcome.error.isNullOrBlank()) {
+                    firstOcrError = outcome.error
+                }
                 continue
             }
             val preview = processEvent(event, respectChannelToggle = false)
@@ -329,15 +418,28 @@ class CaptureIngestionManager @Inject constructor(
                 lastCapturedMerchant = preview.transaction.merchant
             }
         }
+        val primaryRejectReason = ScreenEnrichRouter.pickMostInformativeRejectReason(rejectReasons)
         val summary = ScreenshotImportSummary(
             totalImages = uris.size,
             capturedCount = capturedCount,
             mergedCount = mergedCount,
             ignoredCount = ignoredCount,
+            primaryRejectReason = primaryRejectReason,
         )
+        val hasSuccess = capturedCount + mergedCount > 0
         val message = when {
-            capturedCount + mergedCount == 0 ->
-                "未识别到金额与商户，请在支付凭证或账单详情页截图"
+            !hasSuccess -> {
+                val detail = ScreenEnrichRouter.resolveNoBillMessage(
+                    rejectReason = primaryRejectReason,
+                    error = if (primaryRejectReason == null) firstOcrError else null,
+                    forLiveScreen = false,
+                )
+                if (uris.size > 1 && rejectReasons.distinct().size > 1) {
+                    "${uris.size} 张截图均未入账：$detail"
+                } else {
+                    detail
+                }
+            }
             mergedCount == 1 && capturedCount == 0 && !lastMergedMerchant.isNullOrBlank() ->
                 "已补全商户：$lastMergedMerchant"
             capturedCount == 1 && mergedCount == 0 && !lastCapturedMerchant.isNullOrBlank() ->
@@ -349,7 +451,10 @@ class CaptureIngestionManager @Inject constructor(
             else ->
                 "已识别 $capturedCount 笔新账单"
         }
-        _importNotice.value = message
+        _importNotice.value = CaptureImportNotice(
+            message = message,
+            isWarning = !hasSuccess,
+        )
         return summary
     }
 
