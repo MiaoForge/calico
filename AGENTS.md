@@ -48,6 +48,19 @@ guessing.
   a privileged component actually enters `storeCompliant`, or that an FX update
   overwrites a booked amount. A display-only conversion is expected.
 
+### Review conversations and follow-up
+
+- Before posting findings, check existing review threads against the latest
+  PR revision. An outdated diff alone does not prove that a defect is fixed.
+- Resolve or reopen only threads started by Codex, and only when the available
+  tools and permissions allow it. Leave the status of threads started by human
+  reviewers or other bots unchanged.
+- Resolve a Codex thread once you verify that the fix addresses the original
+  trigger. If the same defect returns, reopen the original thread when possible.
+- If the issue persists, reply in the existing thread with any new evidence.
+  Avoid duplicate comments. If you cannot update a thread, do not claim that
+  you resolved or reopened it.
+
 ## 2. Architecture & Core Invariants
 
 Maintain explicit multi-module boundaries and one-way dependencies:
