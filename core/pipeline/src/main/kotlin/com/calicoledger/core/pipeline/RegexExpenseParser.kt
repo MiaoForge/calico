@@ -163,11 +163,16 @@ class RegexExpenseParser {
             CaptureSource.WECHAT_NOTIFICATION, CaptureSource.WECHAT_ACCESSIBILITY -> "微信支付"
             CaptureSource.ALIPAY_NOTIFICATION, CaptureSource.ALIPAY_ACCESSIBILITY -> "支付宝"
             CaptureSource.BANK_NOTIFICATION, CaptureSource.BANK_SMS -> "银行卡"
-            CaptureSource.SCREENSHOT_OCR -> when {
-                text.contains("支付宝") || text.contains("Alipay", ignoreCase = true) -> "支付宝"
-                text.contains("微信") || text.contains("WeChat", ignoreCase = true) -> "微信支付"
-                else -> "未知账户"
-            }
+            CaptureSource.SCREENSHOT_OCR -> inferScreenshotPlatformAccount(text)
+            else -> "未知账户"
+        }
+    }
+
+    private fun inferScreenshotPlatformAccount(text: String): String {
+        val body = SCREENSHOT_TITLE_PREFIX_REGEX.replaceFirst(text, "")
+        return when {
+            SCREENSHOT_ALIPAY_PREFIX_REGEX.containsMatchIn(body) -> "支付宝"
+            SCREENSHOT_WECHAT_PREFIX_REGEX.containsMatchIn(body) -> "微信支付"
             else -> "未知账户"
         }
     }
@@ -304,6 +309,9 @@ class RegexExpenseParser {
 
         private val PLACEHOLDER_REGEX = Regex("\\[[^\\]]{1,12}\\]")
         private val LEADING_NOISE_REGEX = Regex("^(?:消费|支付|付款|扣款|交易金额|金额|商户)[:：\\s]*")
+        private val SCREENSHOT_TITLE_PREFIX_REGEX = Regex("^截图识别账单\\s*[:：]\\s*")
+        private val SCREENSHOT_ALIPAY_PREFIX_REGEX = Regex("^(?:支付宝|Alipay)(?=\\s*[:：])", RegexOption.IGNORE_CASE)
+        private val SCREENSHOT_WECHAT_PREFIX_REGEX = Regex("^(?:微信支付|微信|WeChat(?:\\s+Pay)?)(?=\\s*[:：])", RegexOption.IGNORE_CASE)
 
         private val CARD_TAIL_EXTRACT_REGEX = Regex(
             pattern = "\\*{4}(\\d{3,4})|尾[号號]\\s*(\\d{3,4})|" +

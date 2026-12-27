@@ -493,6 +493,21 @@ class ScreenshotBillParserTest {
         assertEquals("支付宝", alipayWeChatTxn.account)
         assertEquals("微信读书", alipayWeChatTxn.merchant)
         assertEquals(3000L, alipayWeChatTxn.originalAmountMinor)
+
+        val wechatWithAlipayMerchant = parser.parseOcrLines(
+            listOf("微信支付", "商户：上海支付宝信息技术有限公司", "实付¥30.00"),
+            baseTime,
+        )
+        assertNotNull(wechatWithAlipayMerchant)
+        assertTrue(
+            "Expected WeChat prefix in ${wechatWithAlipayMerchant?.rawText}",
+            wechatWithAlipayMerchant?.rawText?.startsWith("微信支付：") == true,
+        )
+        val wechatAlipayCaptured = pipeline.process(wechatWithAlipayMerchant!!) as CapturePipelineResult.Captured
+        val wechatAlipayTxn = (wechatAlipayCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("微信支付", wechatAlipayTxn.account)
+        assertEquals("上海支付宝信息技术有限公司", wechatAlipayTxn.merchant)
+        assertEquals(3000L, wechatAlipayTxn.originalAmountMinor)
     }
 
     @Test

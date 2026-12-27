@@ -206,6 +206,28 @@ class RegexExpenseParserTest {
         assertEquals("美团", fallbackAlipayAccount?.merchant)
         assertEquals("支付宝", fallbackAlipayAccount?.account)
         assertTrue(fallbackAlipayAccount?.isExpense == true)
+
+        val wechatWithAlipayMerchant = sanitizeAndParse(
+            raw = "截图识别账单：微信支付：支付成功，商户：上海支付宝信息技术有限公司，实付¥30.00",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(wechatWithAlipayMerchant)
+        assertEquals("微信支付", wechatWithAlipayMerchant?.account)
+        assertEquals("上海支付宝信息技术有限公司", wechatWithAlipayMerchant?.merchant)
+
+        val bankWithAlipayMerchant = sanitizeAndParse(
+            raw = "截图识别账单：银行：交易成功，商户：Alipay HK Services，实付HK$ 20.00",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(bankWithAlipayMerchant)
+        assertEquals("未知账户", bankWithAlipayMerchant?.account)
+
+        val rawAlipayPrefix = sanitizeAndParse(
+            raw = "支付宝：付款成功，商户：微信读书，实付¥30.00",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(rawAlipayPrefix)
+        assertEquals("支付宝", rawAlipayPrefix?.account)
     }
 
     @Test
