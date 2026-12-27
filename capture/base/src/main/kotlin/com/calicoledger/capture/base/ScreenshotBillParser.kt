@@ -62,7 +62,7 @@ class ScreenshotBillParser(
         val primaryAmount = extractPrimaryAmount(mergedLines)
             ?: return ScreenshotParseResult.Rejected(ScreenshotRejectReason.MISSING_AMOUNT)
 
-        val channelKind = resolveChannelKind(joined)
+        val channelKind = resolveChannelKind(mergedLines)
         val direction = resolveTransactionDirection(primaryAmount.sign, mergedLines)
         val metadataValueIndices = collectNonMerchantMetadataValueIndices(mergedLines)
         val navHeaderIndex = findNavHeaderIndex(mergedLines)
@@ -689,25 +689,77 @@ class ScreenshotBillParser(
             CORE_BARE_NUMBER_REGEX.matches(trimmed)
     }
 
-    private fun resolveChannelKind(joined: String): CaptureChannelKind {
-        val isWeChat = joined.contains("WeChat", ignoreCase = true) ||
-            joined.contains("微信") ||
-            joined.contains("零钱通") ||
-            joined.contains("零錢通") ||
-            (joined.contains("零钱") && (joined.contains("商户单号") || joined.contains("交易单号")))
-        if (isWeChat) return CaptureChannelKind.WECHAT
+    private fun resolveChannelKind(lines: List<String>): CaptureChannelKind {
+        val nonMerchantLines = filterNonMerchantLines(lines)
+        val nonMerchantText = nonMerchantLines.joinToString("\n")
 
-        val isAlipay = joined.contains("支付宝") ||
-            joined.contains("Alipay", ignoreCase = true) ||
-            ALIPAY_STRONG_INDICATORS.any { joined.contains(it, ignoreCase = true) } ||
-            ((joined.contains("商品说明") || joined.contains("商品說明")) &&
-                (joined.contains("付款方式") || joined.contains("创建时间") || joined.contains("订单号") || joined.contains("账单详情")))
-        if (isAlipay) return CaptureChannelKind.ALIPAY
+        // 1. Prefer explicit platform header/brand lines (ignoring merchant/product lines).
+        for (line in nonMerchantLines) {
+            val trimmed = line.trim()
+            if (isExplicitPlatformLine(trimmed, EXPLICIT_WECHAT_PLATFORMS)) {
+                return CaptureChannelKind.WECHAT
+            }
+            if (isExplicitPlatformLine(trimmed, EXPLICIT_ALIPAY_PLATFORMS)) {
+                return CaptureChannelKind.ALIPAY
+            }
+        }
 
-        if (joined.contains("轉賬") || joined.contains("轉帳") || joined.contains("转账")) {
+        // 2. Strong channel-specific structural and wallet indicators.
+        val hasWeChatWallet = nonMerchantText.contains("零钱通") ||
+            nonMerchantText.contains("零錢通") ||
+            (nonMerchantText.contains("零钱") &&
+                (nonMerchantText.contains("商户单号") || nonMerchantText.contains("交易单号")))
+        if (hasWeChatWallet) return CaptureChannelKind.WECHAT
+
+        val hasAlipayStrong = ALIPAY_STRONG_INDICATORS.any { nonMerchantText.contains(it, ignoreCase = true) } ||
+            ((nonMerchantText.contains("商品说明") || nonMerchantText.contains("商品說明")) &&
+                (nonMerchantText.contains("付款方式") ||
+                    nonMerchantText.contains("创建时间") ||
+                    nonMerchantText.contains("订单号") ||
+                    nonMerchantText.contains("账单详情")))
+        if (hasAlipayStrong) return CaptureChannelKind.ALIPAY
+
+        // 3. Incidental platform keywords outside merchant/product fields.
+        if (nonMerchantText.contains("WeChat", ignoreCase = true) || nonMerchantText.contains("微信")) {
+            return CaptureChannelKind.WECHAT
+        }
+        if (nonMerchantText.contains("支付宝") || nonMerchantText.contains("Alipay", ignoreCase = true)) {
+            return CaptureChannelKind.ALIPAY
+        }
+
+        if (nonMerchantText.contains("轉賬") || nonMerchantText.contains("轉帳") || nonMerchantText.contains("转账")) {
             return CaptureChannelKind.BANK_TRANSFER
         }
         return CaptureChannelKind.BANK_GENERIC
+    }
+
+    private fun isExplicitPlatformLine(line: String, prefixes: List<String>): Boolean =
+        prefixes.any { prefix ->
+            line.equals(prefix, ignoreCase = true) || startsWithLabelBoundary(line, prefix)
+        }
+
+    private fun filterNonMerchantLines(lines: List<String>): List<String> {
+        val merchantLabelSet = (PRIMARY_MERCHANT_LABELS + PRODUCT_MERCHANT_LABELS + COUNTERPARTY_ACCOUNT_LABELS)
+            .sortedByDescending { it.length }
+        val result = mutableListOf<String>()
+        var skipNext = false
+        for (line in lines) {
+            if (skipNext) {
+                skipNext = false
+                continue
+            }
+            val normalizedLine = line.trimEnd(':', '：', '>', '›', '〉', '»', ' ').trim()
+            if (merchantLabelSet.any { normalizedLine.equals(it, ignoreCase = true) }) {
+                result.add(line)
+                skipNext = true
+                continue
+            }
+            if (merchantLabelSet.any { startsWithLabelBoundary(line, it) }) {
+                continue
+            }
+            result.add(line)
+        }
+        return result
     }
 
     private fun resolveTransactionDirection(
@@ -959,6 +1011,20 @@ class ScreenshotBillParser(
             "對此訂單有疑問",
             "查看往来记录",
             "商家服务",
+        )
+
+        private val EXPLICIT_WECHAT_PLATFORMS = listOf(
+            "WeChat Pay HK Receipt",
+            "WeChat Pay Receipt",
+            "WeChat Pay HK",
+            "WeChat Pay",
+            "微信支付凭证",
+            "微信支付",
+        )
+
+        private val EXPLICIT_ALIPAY_PLATFORMS = listOf(
+            "支付宝",
+            "Alipay",
         )
 
         private val ALIPAY_STRONG_INDICATORS = listOf(
