@@ -113,7 +113,7 @@ class ScreenshotBillParser(
     }
 
     private fun isSupportedReceiptOrBillPage(lines: List<String>, joined: String): Boolean {
-        if (lines.any { line -> UNPAID_CHECKOUT_MARKERS.any { line.equals(it, ignoreCase = true) } }) {
+        if (lines.any(::isNonCompletedTransactionLine)) {
             return false
         }
 
@@ -134,6 +134,17 @@ class ScreenshotBillParser(
         }
         return matchedStructuralLabels.size >= MIN_STRUCTURAL_LABELS &&
             matchedStructuralLabels.any { it in BILL_DETAIL_ONLY_LABELS }
+    }
+
+    private fun isNonCompletedTransactionLine(rawLine: String): Boolean {
+        val trimmed = rawLine.trim()
+        if (NON_COMPLETED_TRANSACTION_MARKERS.any { trimmed.equals(it, ignoreCase = true) }) {
+            return true
+        }
+        val statusPrefix = STATUS_LABEL_PREFIXES.firstOrNull { startsWithLabelBoundary(trimmed, it) }
+            ?: return false
+        val value = trimmed.substring(statusPrefix.length).trimStart(':', '：', ' ').trim()
+        return NON_COMPLETED_TRANSACTION_MARKERS.any { value.equals(it, ignoreCase = true) }
     }
 
     /**
@@ -919,7 +930,16 @@ class ScreenshotBillParser(
             "微信支付",
         )
 
-        private val UNPAID_CHECKOUT_MARKERS = setOf(
+        private val STATUS_LABEL_PREFIXES = listOf(
+            "当前状态",
+            "當前狀態",
+            "交易状态",
+            "交易狀態",
+            "Status",
+        )
+
+        private val NON_COMPLETED_TRANSACTION_MARKERS = setOf(
+            // Unpaid checkout actions and pending states.
             "确认付款",
             "確認付款",
             "立即付款",
@@ -932,9 +952,38 @@ class ScreenshotBillParser(
             "提交訂單",
             "待付款",
             "待支付",
+            "等待付款",
+            "等待支付",
             "Pay Now",
             "Confirm Payment",
             "Submit Order",
+            "Unpaid",
+            "Pending Payment",
+            // Failed, cancelled, or closed states.
+            "交易关闭",
+            "交易關閉",
+            "已关闭",
+            "已關閉",
+            "支付失败",
+            "支付失敗",
+            "付款失败",
+            "付款失敗",
+            "交易失败",
+            "交易失敗",
+            "扣款失败",
+            "扣款失敗",
+            "已取消",
+            "订单取消",
+            "訂單取消",
+            "订单已取消",
+            "訂單已取消",
+            "Payment Failed",
+            "Transaction Failed",
+            "Transaction Closed",
+            "Closed",
+            "Cancelled",
+            "Canceled",
+            "Failed",
         )
 
         private val BILL_DETAIL_ONLY_LABELS = setOf(
