@@ -315,6 +315,72 @@ class ScreenshotBillParserTest {
     }
 
     @Test
+    fun prefersAttachedPrimaryAmountLabelOverOrderTotalAndRejectsWordContinuation() {
+        val attachedCny = parser.parseOcrLines(
+            listOf(
+                "支付成功",
+                "商户：星巴克",
+                "订单金额 ¥100.00",
+                "实付¥80.00",
+                "优惠 ¥20.00",
+            ),
+            baseTime,
+        )
+        assertNotNull(attachedCny)
+        assertTrue("Expected ¥80.00 in ${attachedCny?.rawText}", attachedCny?.rawText?.contains("实付¥80.00") == true)
+        assertFalse("Should not pick 订单金额 ¥100.00: ${attachedCny?.rawText}", attachedCny?.rawText?.contains("100.00") == true)
+
+        val attachedSigned = parser.parseOcrLines(
+            listOf(
+                "支付成功",
+                "商户：瑞幸咖啡",
+                "订单金额 ¥32.00",
+                "实付-19.90",
+            ),
+            baseTime,
+        )
+        assertNotNull(attachedSigned)
+        assertTrue("Expected ¥19.90 in ${attachedSigned?.rawText}", attachedSigned?.rawText?.contains("实付¥19.90") == true)
+
+        val attachedBare = parser.parseOcrLines(
+            listOf(
+                "支付成功",
+                "商户：美团",
+                "原价 50.00",
+                "实付38.50",
+            ),
+            baseTime,
+        )
+        assertNotNull(attachedBare)
+        assertTrue("Expected ¥38.50 in ${attachedBare?.rawText}", attachedBare?.rawText?.contains("实付¥38.50") == true)
+
+        val attachedCurrencyCode = parser.parseOcrLines(
+            listOf(
+                "支付成功",
+                "商户：拼多多平台商户",
+                "订单金额 ¥100.00",
+                "实付HK$ 80.00",
+            ),
+            baseTime,
+        )
+        assertNotNull(attachedCurrencyCode)
+        assertTrue("Expected HK$ 80.00 in ${attachedCurrencyCode?.rawText}", attachedCurrencyCode?.rawText?.contains("HK$ 80.00") == true)
+
+        val englishWordContinuation = parser.parseOcrLines(
+            listOf(
+                "Payment Successful",
+                "Merchant Name: Pacific Coffee",
+                "AmountDue: $10.00",
+                "Paid Amount: $8.50",
+            ),
+            baseTime,
+        )
+        assertNotNull(englishWordContinuation)
+        assertTrue("Expected $8.50 in ${englishWordContinuation?.rawText}", englishWordContinuation?.rawText?.contains("$8.50") == true)
+        assertFalse("Must not match AmountDue as Amount: ${englishWordContinuation?.rawText}", englishWordContinuation?.rawText?.contains("10.00") == true)
+    }
+
+    @Test
     fun doesNotSkipAmountWhenMerchantContainsRateOrBalanceWalletName() {
         val emiratesBill = parser.parseOcrLines(
             listOf(

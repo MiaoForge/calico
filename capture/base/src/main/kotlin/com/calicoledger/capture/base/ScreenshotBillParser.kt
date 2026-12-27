@@ -289,8 +289,9 @@ class ScreenshotBillParser(
         // 1. Prefer amount attached to or right after explicit primary-amount labels (skips List Price / Exchange Rate).
         for (i in lines.indices) {
             val line = lines[i]
-            val matchedPrefix = AMOUNT_LABEL_PREFIXES.firstOrNull { label ->
-                line.equals(label, ignoreCase = true) || startsWithLabelBoundary(line, label)
+            if (isSecondaryPriceLabel(line)) continue
+            val matchedPrefix = SORTED_AMOUNT_LABEL_PREFIXES.firstOrNull { label ->
+                startsWithAmountLabel(line, label)
             }
             if (matchedPrefix != null) {
                 val inlineValue = line.substring(matchedPrefix.length).trimStart(':', '：', ' ').trim()
@@ -558,6 +559,17 @@ class ScreenshotBillParser(
         val nextChar = line[label.length]
         return nextChar == ':' || nextChar == '：' || nextChar == ' ' || nextChar == '\t'
     }
+
+    private fun startsWithAmountLabel(line: String, label: String): Boolean {
+        if (line.equals(label, ignoreCase = true) || startsWithLabelBoundary(line, label)) return true
+        if (!line.startsWith(label, ignoreCase = true) || line.length <= label.length) return false
+        val rest = line.substring(label.length)
+        // Avoid matching ASCII word continuations such as "AmountDue" or "Totals".
+        if (label.last().isAsciiLetter() && rest.first().isAsciiLetter()) return false
+        return ATTACHED_AMOUNT_START_REGEX.containsMatchIn(rest)
+    }
+
+    private fun Char.isAsciiLetter(): Boolean = this in 'a'..'z' || this in 'A'..'Z'
 
     private fun isValidMerchant(text: String): Boolean {
         val trimmed = cleanTrailingChevron(text)
@@ -896,6 +908,8 @@ class ScreenshotBillParser(
             "Paid Amount",
             "Payment Amount",
             "Total",
+            "实付金额",
+            "實付金額",
             "实付",
             "實付",
             "支付金额",
@@ -911,6 +925,8 @@ class ScreenshotBillParser(
             "金额",
             "金額",
         )
+
+        private val SORTED_AMOUNT_LABEL_PREFIXES = AMOUNT_LABEL_PREFIXES.sortedByDescending { it.length }
 
         private val WALLET_ACCOUNT_NAMES = setOf(
             "余额宝",
@@ -1235,6 +1251,11 @@ class ScreenshotBillParser(
         private val ORDER_ID_VALUE_REGEX = Regex("^[A-Za-z0-9_\\-]{12,}$")
         private val EXCHANGE_RATE_FORMULA_REGEX = Regex(
             "^\\d+(?:\\.\\d+)?\\s*[A-Z]{3}\\s*=\\s*\\d+(?:\\.\\d+)?\\s*[A-Z]{3}$",
+            option = RegexOption.IGNORE_CASE,
+        )
+
+        private val ATTACHED_AMOUNT_START_REGEX = Regex(
+            "^(?:$SIGN_GROUP\\s*(?:$CURRENCY_TOKEN\\s*)?\\d|$CURRENCY_TOKEN\\s*(?:$SIGN_GROUP\\s*)?\\d|\\d)",
             option = RegexOption.IGNORE_CASE,
         )
 
