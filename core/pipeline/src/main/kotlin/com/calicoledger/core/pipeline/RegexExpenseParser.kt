@@ -175,7 +175,9 @@ class RegexExpenseParser {
     ): TransactionCategory {
         val combined = "$merchant $text".lowercase(Locale.ROOT)
         if (!isExpense && !isRefund) {
-            return TransactionCategory.INCOME
+            return INCOME_CATEGORY_KEYWORDS.firstOrNull { (_, keywords) ->
+                keywords.any { keyword -> combined.contains(keyword) }
+            }?.first ?: TransactionCategory.INCOME
         }
         return CATEGORY_KEYWORDS.firstOrNull { (_, keywords) ->
             keywords.any { keyword -> combined.contains(keyword) }
@@ -402,6 +404,15 @@ class RegexExpenseParser {
                 "学校", "学费", "课程", "培训", "书店", "图书", "得到", "慕课",
                 "coursera", "udemy", "教育", "考试",
             ),
+        )
+
+        private val INCOME_CATEGORY_KEYWORDS: List<Pair<TransactionCategory, List<String>>> = listOf(
+            TransactionCategory.SALARY to listOf("工资", "发薪", "薪资", "薪水", "salary", "payroll"),
+            TransactionCategory.BONUS to listOf("奖金", "年终奖", "绩效奖", "分红奖", "bonus"),
+            TransactionCategory.ALLOWANCE to listOf("补贴", "津贴", "补助", "餐补", "房补", "交通补", "allowance"),
+            TransactionCategory.SIDE_HUSTLE to listOf("兼职", "副业", "外快", "稿费", "劳务费", "freelance"),
+            TransactionCategory.INVESTMENT to listOf("投资收益", "理财收益", "股息", "分红", "利息", "基金收益", "dividend"),
+            TransactionCategory.GIFT_INCOME to listOf("礼金", "红包", "压岁钱", "份子钱"),
         )
     }
 }

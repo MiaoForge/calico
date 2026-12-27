@@ -199,4 +199,31 @@ class RegexExpenseParserTest {
             assertNull("Expected null for non-transaction message: $sample", sanitizeAndParse(sample, CaptureSource.BANK_SMS))
         }
     }
+
+    @Test
+    fun infersDedicatedIncomeCategoriesForSalaryBonusAndInvestment() {
+        val salary = sanitizeAndParse(
+            raw = "【招商银行】您尾号8842储蓄卡12月26日入账15,000.00元，摘要：代发工资。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(salary)
+        assertFalse(salary!!.isExpense)
+        assertEquals(TransactionCategory.SALARY, salary.category)
+
+        val bonus = sanitizeAndParse(
+            raw = "【招商银行】您尾号8842储蓄卡入账20,000.00元，摘要：年终奖金发放。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(bonus)
+        assertFalse(bonus!!.isExpense)
+        assertEquals(TransactionCategory.BONUS, bonus.category)
+
+        val dividend = sanitizeAndParse(
+            raw = "【汇丰银行】您的账户入账HK$ 1,250.00，摘要：股票股息分红。",
+            source = CaptureSource.BANK_SMS,
+        )
+        assertNotNull(dividend)
+        assertFalse(dividend!!.isExpense)
+        assertEquals(TransactionCategory.INVESTMENT, dividend.category)
+    }
 }

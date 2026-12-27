@@ -374,9 +374,9 @@ class LedgerViewModel @Inject constructor(
         val snapshot = currentState.currencyConverter.convert(originalMoney, currentState.primaryCurrency)
             ?: return false
 
+        val resolvedCategory = TransactionCategory.resolveForDirection(category, isExpense)
         val cleanAccount = ManualAccountOptions.normalize(account)
             ?: ManualAccountOptions.defaultSelectedAccount(currentState.availableAccounts)
-
         val txn = Transaction(
             id = "manual-${UUID.randomUUID()}",
             originalAmountMinor = snapshot.originalAmount.minorUnits,
@@ -385,7 +385,7 @@ class LedgerViewModel @Inject constructor(
             primaryAmountMinor = snapshot.primaryAmount.minorUnits,
             primaryCurrency = snapshot.primaryAmount.currency,
             merchant = cleanMerchant,
-            category = category,
+            category = resolvedCategory,
             account = cleanAccount,
             mergedSources = listOf(CaptureSource.MANUAL),
             timestampEpochMs = timestampEpochMs,
@@ -395,7 +395,7 @@ class LedgerViewModel @Inject constructor(
         )
         viewModelScope.launch {
             ledgerRepository.saveTransaction(txn)
-            preferencesRepository.setMerchantCategoryRule(cleanMerchant, category)
+            preferencesRepository.setMerchantCategoryRule(cleanMerchant, resolvedCategory)
             closeManualAdd()
             toastManager.showSuccess("已记入账本")
         }

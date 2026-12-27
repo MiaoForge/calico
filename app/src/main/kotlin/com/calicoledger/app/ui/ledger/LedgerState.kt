@@ -24,6 +24,73 @@ enum class LedgerFilter(val labelZh: String) {
     ENTERTAINMENT("娱乐"),
 }
 
+/**
+ * Pure state holder for direction-aware category selection in manual entry and edit sheets.
+ * Guarantees the selected category always matches [isExpense] while remembering the last
+ * chosen expense/income category during the sheet session.
+ */
+data class DirectionCategorySelection(
+    val isExpense: Boolean,
+    val selectedCategory: TransactionCategory,
+    val lastExpenseCategory: TransactionCategory,
+    val lastIncomeCategory: TransactionCategory,
+) {
+    val availableCategories: List<TransactionCategory>
+        get() = TransactionCategory.categoriesFor(isExpense)
+
+    fun switchDirection(newIsExpense: Boolean): DirectionCategorySelection {
+        if (newIsExpense == isExpense) return this
+        val restored = if (newIsExpense) lastExpenseCategory else lastIncomeCategory
+        val resolved = TransactionCategory.resolveForDirection(restored, isExpense = newIsExpense)
+        return copy(
+            isExpense = newIsExpense,
+            selectedCategory = resolved,
+            lastExpenseCategory = if (newIsExpense) resolved else lastExpenseCategory,
+            lastIncomeCategory = if (!newIsExpense) resolved else lastIncomeCategory,
+        )
+    }
+
+    fun selectCategory(category: TransactionCategory): DirectionCategorySelection {
+        val resolved = TransactionCategory.resolveForDirection(category, isExpense = isExpense)
+        return copy(
+            selectedCategory = resolved,
+            lastExpenseCategory = if (isExpense) resolved else lastExpenseCategory,
+            lastIncomeCategory = if (!isExpense) resolved else lastIncomeCategory,
+        )
+    }
+
+    companion object {
+        fun initial(
+            isExpense: Boolean = true,
+            initialCategory: TransactionCategory = TransactionCategory.defaultFor(isExpense),
+        ): DirectionCategorySelection {
+            val resolved = TransactionCategory.resolveForDirection(initialCategory, isExpense = isExpense)
+            return DirectionCategorySelection(
+                isExpense = isExpense,
+                selectedCategory = resolved,
+                lastExpenseCategory = if (isExpense) resolved else TransactionCategory.defaultFor(isExpense = true),
+                lastIncomeCategory = if (!isExpense) resolved else TransactionCategory.defaultFor(isExpense = false),
+            )
+        }
+
+        fun fromExisting(
+            isExpense: Boolean,
+            existingCategory: TransactionCategory,
+        ): DirectionCategorySelection {
+            val normalized = TransactionCategory.normalizeExistingForDirection(
+                current = existingCategory,
+                isExpense = isExpense,
+            )
+            return DirectionCategorySelection(
+                isExpense = isExpense,
+                selectedCategory = normalized,
+                lastExpenseCategory = if (isExpense) normalized else TransactionCategory.defaultFor(isExpense = true),
+                lastIncomeCategory = if (!isExpense) normalized else TransactionCategory.defaultFor(isExpense = false),
+            )
+        }
+    }
+}
+
 data class LedgerUiState(
     val selectedMonth: YearMonth = YearMonth.now(),
     val canGoNextMonth: Boolean = false,

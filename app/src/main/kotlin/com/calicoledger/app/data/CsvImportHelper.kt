@@ -145,7 +145,11 @@ class CsvImportHelper @Inject constructor(
 
         val enrichedIncoming = externalResult.transactions.map { txn ->
             val matchedCategory = MerchantCategoryRuleMatcher.match(txn.merchant, categoryRules)
-            if (matchedCategory != null) txn.copy(category = matchedCategory) else txn
+            if (matchedCategory != null && matchedCategory.isIncomeCategory == !txn.isExpense) {
+                txn.copy(category = matchedCategory)
+            } else {
+                txn
+            }
         }
         val existing = ledgerRepository.observeAllTransactions().first()
         val dedup = BillImportDeduplicator.deduplicate(existing = existing, incoming = enrichedIncoming)

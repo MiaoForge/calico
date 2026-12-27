@@ -215,17 +215,32 @@ class LocalInsightsCalculator {
             return "最大的一笔支出是在「${largest.merchant}」，折合 ${primaryMoney.toDisplayString()}$originalHint。"
         }
 
-        // 3. Income inquiry
-        if (listOf("收入", "赚", "工资", "进账").any { normalized.contains(it) }) {
-            val incomeSum = incomes.fold(0L) { acc, txn ->
-                Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))
-            }
-            return "当前共记录 ${incomes.size} 笔收入，合计 ${MoneyAmount(incomeSum, primaryCurrency).toDisplayString()}。"
-        }
-
-        // 4. Category inquiry
+        // 3. Specific category inquiry (checked before broad income keywords so e.g. "工资有多少" or
+        //    "奖金收入有多少" resolves to that specific income category instead of aggregate income)
         val askedCategory = matchCategory(normalized)
         if (askedCategory != null) {
+            if (askedCategory.isIncomeCategory) {
+                val matched = incomes.filter { txn ->
+                    txn.category == askedCategory ||
+                        (askedCategory == TransactionCategory.OTHER_INCOME && txn.category == TransactionCategory.INCOME)
+                }
+                val totalIncome = incomes.fold(0L) { acc, txn ->
+                    Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))
+                }
+                val categorySum = matched.fold(0L) { acc, txn ->
+                    Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))
+                }
+                val percent = if (totalIncome > 0L) {
+                    BigDecimal.valueOf(categorySum)
+                        .multiply(ONE_HUNDRED)
+                        .divide(BigDecimal.valueOf(totalIncome), 1, RoundingMode.HALF_UP)
+                        .toPlainString()
+                } else {
+                    "0.0"
+                }
+                return "${askedCategory.displayNameZh}共收入 ${matched.size} 笔，" +
+                    "合计 ${MoneyAmount(categorySum, primaryCurrency).toDisplayString()}（占总收入 $percent%）。"
+            }
             val matched = expenses.filter { it.category == askedCategory }
             val totalExpense = expenses.fold(0L) { acc, txn ->
                 Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))
@@ -243,6 +258,14 @@ class LocalInsightsCalculator {
             }
             return "${askedCategory.displayNameZh}共支出 ${matched.size} 笔，" +
                 "合计 ${MoneyAmount(categorySum, primaryCurrency).toDisplayString()}（占总支出 $percent%）。"
+        }
+
+        // 4. Broad aggregate income inquiry
+        if (listOf("收入", "赚", "进账").any { normalized.contains(it) }) {
+            val incomeSum = incomes.fold(0L) { acc, txn ->
+                Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))
+            }
+            return "当前共记录 ${incomes.size} 笔收入，合计 ${MoneyAmount(incomeSum, primaryCurrency).toDisplayString()}。"
         }
 
         // 5. General total summary
@@ -360,7 +383,7 @@ class LocalInsightsCalculator {
     }
 
     private fun matchCategory(normalizedQuestion: String): TransactionCategory? {
-        TransactionCategory.entries.firstOrNull {
+        MATCHABLE_CATEGORIES.firstOrNull {
             normalizedQuestion.contains(it.displayNameZh) || normalizedQuestion.contains(it.name.lowercase(Locale.ROOT))
         }?.let { return it }
 
@@ -374,6 +397,12 @@ class LocalInsightsCalculator {
     }
 
     companion object {
+        private val MATCHABLE_CATEGORIES: List<TransactionCategory> =
+            (TransactionCategory.expenseCategories + TransactionCategory.incomeCategories)
+                .sortedWith(
+                    compareByDescending<TransactionCategory> { it.displayNameZh.length }
+                        .thenByDescending { it.name.length },
+                )
         private val ONE_HUNDRED = BigDecimal("100")
         private val TWO = BigDecimal("2")
         private const val MAX_TOP_MERCHANTS = 5
