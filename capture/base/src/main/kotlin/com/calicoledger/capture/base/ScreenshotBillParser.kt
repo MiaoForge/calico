@@ -113,6 +113,10 @@ class ScreenshotBillParser(
     }
 
     private fun isSupportedReceiptOrBillPage(lines: List<String>, joined: String): Boolean {
+        if (lines.any { line -> UNPAID_CHECKOUT_MARKERS.any { line.equals(it, ignoreCase = true) } }) {
+            return false
+        }
+
         val hasReceiptMarker = RECEIPT_MARKERS.any { marker ->
             joined.contains(marker, ignoreCase = true)
         }
@@ -128,7 +132,8 @@ class ScreenshotBillParser(
                 }
             }
         }
-        return matchedStructuralLabels.size >= MIN_STRUCTURAL_LABELS
+        return matchedStructuralLabels.size >= MIN_STRUCTURAL_LABELS &&
+            matchedStructuralLabels.any { it in BILL_DETAIL_ONLY_LABELS }
     }
 
     /**
@@ -860,6 +865,53 @@ class ScreenshotBillParser(
             "賬單詳情",
             "支付宝",
             "微信支付",
+        )
+
+        private val UNPAID_CHECKOUT_MARKERS = setOf(
+            "确认付款",
+            "確認付款",
+            "立即付款",
+            "立即支付",
+            "确认支付",
+            "確認支付",
+            "去付款",
+            "去支付",
+            "提交订单",
+            "提交訂單",
+            "待付款",
+            "待支付",
+            "Pay Now",
+            "Confirm Payment",
+            "Submit Order",
+        )
+
+        private val BILL_DETAIL_ONLY_LABELS = setOf(
+            "当前状态",
+            "當前狀態",
+            "账单分类",
+            "賬單分類",
+            "创建时间",
+            "創建時間",
+            "支付时间",
+            "支付時間",
+            "付款时间",
+            "付款時間",
+            "交易时间",
+            "交易時間",
+            "订单号",
+            "訂單號",
+            "商户订单号",
+            "商戶訂單號",
+            "商户单号",
+            "商戶單號",
+            "交易单号",
+            "交易單號",
+            "标签和备注",
+            "標籤和備註",
+            "对此订单有疑问",
+            "對此訂單有疑問",
+            "查看往来记录",
+            "商家服务",
         )
 
         private val BILL_DETAIL_STRUCTURAL_LABELS = listOf(

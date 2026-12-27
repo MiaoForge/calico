@@ -560,6 +560,30 @@ class ScreenshotBillParserTest {
         )
 
         assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE),
+            parser.parseOcrLinesDetailed(
+                listOf("商品说明", "盒马鲜生", "付款方式", "花呗", "实付¥68.90", "确认付款"),
+                baseTime,
+            ),
+        )
+
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE),
+            parser.parseOcrLinesDetailed(
+                listOf("商品说明", "盒马鲜生", "付款方式", "花呗", "实付¥68.90"),
+                baseTime,
+            ),
+        )
+
+        assertEquals(
+            ScreenshotParseResult.Rejected(ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE),
+            parser.parseOcrLinesDetailed(
+                listOf("支付宝", "商品说明", "盒马鲜生", "付款方式", "花呗", "订单号", "202612270001", "实付¥68.90", "确认付款"),
+                baseTime,
+            ),
+        )
+
+        assertEquals(
             ScreenshotParseResult.Rejected(ScreenshotRejectReason.MISSING_AMOUNT),
             parser.parseOcrLinesDetailed(
                 listOf("账单详情", "星巴克咖啡", "交易成功", "付款方式", "花呗"),
