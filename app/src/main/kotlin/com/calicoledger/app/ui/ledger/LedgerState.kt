@@ -71,6 +71,22 @@ data class DirectionCategorySelection(
                 lastIncomeCategory = if (!isExpense) resolved else TransactionCategory.defaultFor(isExpense = false),
             )
         }
+
+        fun fromExisting(
+            isExpense: Boolean,
+            existingCategory: TransactionCategory,
+        ): DirectionCategorySelection {
+            val normalized = TransactionCategory.normalizeExistingForDirection(
+                current = existingCategory,
+                isExpense = isExpense,
+            )
+            return DirectionCategorySelection(
+                isExpense = isExpense,
+                selectedCategory = normalized,
+                lastExpenseCategory = if (isExpense) normalized else TransactionCategory.defaultFor(isExpense = true),
+                lastIncomeCategory = if (!isExpense) normalized else TransactionCategory.defaultFor(isExpense = false),
+            )
+        }
     }
 }
 

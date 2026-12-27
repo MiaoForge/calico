@@ -96,6 +96,33 @@ class TransactionCategoryTest {
     }
 
     @Test
+    fun normalizeExistingForDirectionFallsBackNeutrallyForRefundsAndMismatchedRows() {
+        // Captured refund parsed with an expense category (e.g. SHOPPING) must become OTHER_INCOME, never SALARY.
+        assertEquals(
+            TransactionCategory.OTHER_INCOME,
+            TransactionCategory.normalizeExistingForDirection(TransactionCategory.SHOPPING, isExpense = false),
+        )
+        assertEquals(
+            TransactionCategory.OTHER_INCOME,
+            TransactionCategory.normalizeExistingForDirection(TransactionCategory.INCOME, isExpense = false),
+        )
+        assertEquals(
+            TransactionCategory.BONUS,
+            TransactionCategory.normalizeExistingForDirection(TransactionCategory.BONUS, isExpense = false),
+        )
+
+        // Mismatched income category on an expense row normalizes neutrally to OTHER, never FOOD.
+        assertEquals(
+            TransactionCategory.OTHER,
+            TransactionCategory.normalizeExistingForDirection(TransactionCategory.SALARY, isExpense = true),
+        )
+        assertEquals(
+            TransactionCategory.TRANSPORT,
+            TransactionCategory.normalizeExistingForDirection(TransactionCategory.TRANSPORT, isExpense = true),
+        )
+    }
+
+    @Test
     fun allCategoriesIncludingLegacyIncomeRoundTripThroughKotlinxSerialization() {
         TransactionCategory.entries.forEach { category ->
             val encoded = json.encodeToString(category)

@@ -121,7 +121,7 @@ fun AutoCaptureConfirmSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var merchantText by remember(txn.id) { mutableStateOf(txn.merchant) }
     var selectedCategory by remember(txn.id) {
-        mutableStateOf(TransactionCategory.resolveForDirection(txn.category, txn.isExpense))
+        mutableStateOf(TransactionCategory.normalizeExistingForDirection(txn.category, txn.isExpense))
     }
     val availableCategories = remember(txn.isExpense) { TransactionCategory.categoriesFor(txn.isExpense) }
     var noteText by remember(txn.id) { mutableStateOf(txn.note.orEmpty()) }
@@ -350,9 +350,9 @@ fun TransactionDetailSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var categorySelection by remember(transaction.id) {
         mutableStateOf(
-            DirectionCategorySelection.initial(
+            DirectionCategorySelection.fromExisting(
                 isExpense = transaction.isExpense,
-                initialCategory = transaction.category,
+                existingCategory = transaction.category,
             ),
         )
     }

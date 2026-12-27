@@ -637,7 +637,7 @@ class OverlayFloatingConfirmPresenter @Inject constructor(
         val chipBgColor = Color.parseColor(if (isDark) "#2E251F" else "#F3ECE4")
         val incomeColor = Color.parseColor("#10B981")
 
-        var selectedCategory = TransactionCategory.resolveForDirection(txn.category, txn.isExpense)
+        var selectedCategory = TransactionCategory.normalizeExistingForDirection(txn.category, txn.isExpense)
 
         val outer = FrameLayout(context).apply {
             setPadding(dp(16), 0, dp(16), 0)

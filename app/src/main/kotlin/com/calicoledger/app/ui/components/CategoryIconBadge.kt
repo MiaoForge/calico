@@ -31,7 +31,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.calicoledger.app.ui.theme.CalicoColors
 import com.calicoledger.app.ui.theme.CalicoTheme
+import com.calicoledger.app.ui.theme.LightCalicoColors
 import com.calicoledger.core.model.TransactionCategory
 
 data class CategoryVisualStyle(
@@ -39,7 +41,10 @@ data class CategoryVisualStyle(
     val tint: Color,
 )
 
-fun categoryVisualStyle(category: TransactionCategory): CategoryVisualStyle = when (category) {
+fun categoryVisualStyle(
+    category: TransactionCategory,
+    colors: CalicoColors = LightCalicoColors,
+): CategoryVisualStyle = when (category) {
     TransactionCategory.FOOD -> CategoryVisualStyle(Icons.Rounded.Restaurant, Color(0xFFE87A3E))
     TransactionCategory.TRANSPORT -> CategoryVisualStyle(Icons.Rounded.DirectionsSubway, Color(0xFF0EA5E9))
     TransactionCategory.SHOPPING -> CategoryVisualStyle(Icons.Rounded.ShoppingBag, Color(0xFFEC4899))
@@ -50,13 +55,13 @@ fun categoryVisualStyle(category: TransactionCategory): CategoryVisualStyle = wh
     TransactionCategory.EDUCATION -> CategoryVisualStyle(Icons.Rounded.School, Color(0xFF6366F1))
     TransactionCategory.INCOME -> CategoryVisualStyle(Icons.Rounded.Savings, Color(0xFF059669))
     TransactionCategory.OTHER -> CategoryVisualStyle(Icons.Rounded.Category, Color(0xFF8C7A6C))
-    TransactionCategory.SALARY -> CategoryVisualStyle(Icons.Rounded.AccountBalanceWallet, Color(0xFF059669))
-    TransactionCategory.BONUS -> CategoryVisualStyle(Icons.Rounded.EmojiEvents, Color(0xFFD97706))
-    TransactionCategory.ALLOWANCE -> CategoryVisualStyle(Icons.Rounded.VolunteerActivism, Color(0xFF0D9488))
-    TransactionCategory.SIDE_HUSTLE -> CategoryVisualStyle(Icons.Rounded.Work, Color(0xFF2563EB))
-    TransactionCategory.INVESTMENT -> CategoryVisualStyle(Icons.AutoMirrored.Rounded.TrendingUp, Color(0xFF16A34A))
-    TransactionCategory.GIFT_INCOME -> CategoryVisualStyle(Icons.Rounded.CardGiftcard, Color(0xFFE11D48))
-    TransactionCategory.OTHER_INCOME -> CategoryVisualStyle(Icons.Rounded.Payments, Color(0xFF047857))
+    TransactionCategory.SALARY -> CategoryVisualStyle(Icons.Rounded.AccountBalanceWallet, colors.income)
+    TransactionCategory.BONUS -> CategoryVisualStyle(Icons.Rounded.EmojiEvents, colors.primary)
+    TransactionCategory.ALLOWANCE -> CategoryVisualStyle(Icons.Rounded.VolunteerActivism, colors.primaryAccent)
+    TransactionCategory.SIDE_HUSTLE -> CategoryVisualStyle(Icons.Rounded.Work, colors.alipay)
+    TransactionCategory.INVESTMENT -> CategoryVisualStyle(Icons.AutoMirrored.Rounded.TrendingUp, colors.wechatPay)
+    TransactionCategory.GIFT_INCOME -> CategoryVisualStyle(Icons.Rounded.CardGiftcard, colors.alert)
+    TransactionCategory.OTHER_INCOME -> CategoryVisualStyle(Icons.Rounded.Payments, colors.textSecondary)
 }
 
 @Composable
@@ -67,8 +72,9 @@ fun CategoryIconBadge(
     iconSize: Dp = 19.dp,
     cornerRadius: Dp = 13.dp,
 ) {
-    val visual = categoryVisualStyle(category)
-    val bgAlpha = if (CalicoTheme.colors.isDark) 0.18f else 0.12f
+    val colors = CalicoTheme.colors
+    val visual = categoryVisualStyle(category, colors)
+    val bgAlpha = if (colors.isDark) 0.18f else 0.12f
     Box(
         modifier = modifier
             .size(size)

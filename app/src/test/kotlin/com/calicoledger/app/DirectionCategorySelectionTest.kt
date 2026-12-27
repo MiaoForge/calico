@@ -2,6 +2,8 @@ package com.calicoledger.app
 
 import com.calicoledger.app.ui.components.categoryVisualStyle
 import com.calicoledger.app.ui.ledger.DirectionCategorySelection
+import com.calicoledger.app.ui.theme.DarkCalicoColors
+import com.calicoledger.app.ui.theme.LightCalicoColors
 import com.calicoledger.core.model.TransactionCategory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,9 +47,9 @@ class DirectionCategorySelectionTest {
 
     @Test
     fun editingLegacyIncomeTransactionNormalizesToOtherIncomeWithoutShowingExpenseChips() {
-        val state = DirectionCategorySelection.initial(
+        val state = DirectionCategorySelection.fromExisting(
             isExpense = false,
-            initialCategory = TransactionCategory.INCOME,
+            existingCategory = TransactionCategory.INCOME,
         )
         assertFalse(state.isExpense)
         assertEquals(TransactionCategory.OTHER_INCOME, state.selectedCategory)
@@ -64,10 +66,41 @@ class DirectionCategorySelectionTest {
     }
 
     @Test
-    fun everyTransactionCategoryHasDistinctVisualStyle() {
+    fun editingRefundWithExpenseCategoryNormalizesToOtherIncomeInsteadOfSalary() {
+        val refundState = DirectionCategorySelection.fromExisting(
+            isExpense = false,
+            existingCategory = TransactionCategory.SHOPPING,
+        )
+        assertFalse(refundState.isExpense)
+        assertEquals(TransactionCategory.OTHER_INCOME, refundState.selectedCategory)
+        assertEquals(TransactionCategory.incomeCategories, refundState.availableCategories)
+    }
+
+    @Test
+    fun newIncomeCategoriesUseDesignTokenPaletteColorsAcrossLightAndDarkThemes() {
+        listOf(LightCalicoColors, DarkCalicoColors).forEach { palette ->
+            val allowedTokens = setOf(
+                palette.primary,
+                palette.primaryAccent,
+                palette.textPrimary,
+                palette.textSecondary,
+                palette.textMuted,
+                palette.wechatPay,
+                palette.alipay,
+                palette.income,
+                palette.alert,
+            )
+            TransactionCategory.incomeCategories.forEach { category ->
+                val style = categoryVisualStyle(category, palette)
+                assertNotNull(style.icon)
+                assertTrue(
+                    "Expected ${category.name} tint ${style.tint} to come from CalicoColors tokens",
+                    style.tint in allowedTokens,
+                )
+            }
+        }
         TransactionCategory.entries.forEach { category ->
-            val style = categoryVisualStyle(category)
-            assertNotNull(style.icon)
+            assertNotNull(categoryVisualStyle(category).icon)
         }
     }
 }

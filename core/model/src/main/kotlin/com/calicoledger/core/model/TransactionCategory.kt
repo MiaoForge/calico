@@ -67,5 +67,22 @@ enum class TransactionCategory(
                 else -> defaultFor(isExpense)
             }
         }
+
+        /**
+         * Normalizes an already-persisted or auto-captured transaction's category to match its
+         * direction without misclassifying non-matching records (such as refunds parsed with an
+         * expense category) as a specific category like [SALARY] or [FOOD].
+         */
+        fun normalizeExistingForDirection(
+            current: TransactionCategory,
+            isExpense: Boolean,
+        ): TransactionCategory {
+            val allowed = categoriesFor(isExpense)
+            return when {
+                current in allowed -> current
+                isExpense -> OTHER
+                else -> OTHER_INCOME
+            }
+        }
     }
 }
