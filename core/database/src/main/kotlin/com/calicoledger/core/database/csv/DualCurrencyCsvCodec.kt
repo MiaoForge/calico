@@ -58,9 +58,14 @@ class DualCurrencyCsvCodec {
             )
         }
 
-        val headerIndexByName = rows.first()
-            .mapIndexed { index, name -> name.trimStart('\uFEFF').trim().lowercase() to index }
-            .toMap()
+        val headerIndexByName = buildMap {
+            rows.first().forEachIndexed { index, name ->
+                val normalized = ExternalBillCsvParser.normalizeCellValue(name).lowercase()
+                if (normalized.isNotEmpty() && normalized !in this) {
+                    put(normalized, index)
+                }
+            }
+        }
 
         val missingColumns = REQUIRED_HEADERS.filter { it !in headerIndexByName }
         if (missingColumns.isNotEmpty()) {
@@ -70,7 +75,7 @@ class DualCurrencyCsvCodec {
                 errors = listOf(
                     CsvRowError(
                         rowNumber = 1,
-                        message = "Missing required columns: ${missingColumns.joinToString(", ")}",
+                        message = "三花标准双币 CSV 缺少必要列：${missingColumns.joinToString("、")}",
                     ),
                 ),
             )
@@ -87,7 +92,7 @@ class DualCurrencyCsvCodec {
                 transactions.add(parseRow(row, headerIndexByName))
             } catch (ex: IllegalArgumentException) {
                 skippedRows++
-                errors.add(CsvRowError(rowNumber = rowNumber, message = ex.message ?: "Invalid CSV row"))
+                errors.add(CsvRowError(rowNumber = rowNumber, message = ex.message ?: "第 ${rowNumber} 行数据格式无效"))
             }
         }
 
@@ -108,35 +113,35 @@ class DualCurrencyCsvCodec {
         }
 
         val id = cell(COL_ID).trim()
-        require(id.isNotEmpty()) { "Missing '$COL_ID'" }
+        require(id.isNotEmpty()) { "缺少交易编号 ($COL_ID)" }
 
         val timestampMs = cell(COL_TIMESTAMP_MS).trim().toLongOrNull()
-            ?: throw IllegalArgumentException("Invalid '$COL_TIMESTAMP_MS'")
+            ?: throw IllegalArgumentException("交易时间戳 ($COL_TIMESTAMP_MS) 格式无效")
 
         val originalCurrency = CurrencyCode.fromCodeOrNull(cell(COL_ORIGINAL_CURRENCY))
-            ?: throw IllegalArgumentException("Unknown '$COL_ORIGINAL_CURRENCY': '${cell(COL_ORIGINAL_CURRENCY)}'")
+            ?: throw IllegalArgumentException("不支持的原币种 ($COL_ORIGINAL_CURRENCY)")
         val primaryCurrency = CurrencyCode.fromCodeOrNull(cell(COL_PRIMARY_CURRENCY))
-            ?: throw IllegalArgumentException("Unknown '$COL_PRIMARY_CURRENCY': '${cell(COL_PRIMARY_CURRENCY)}'")
+            ?: throw IllegalArgumentException("不支持的主币种 ($COL_PRIMARY_CURRENCY)")
 
         val originalAmount = MoneyAmount.parse(
             decimalText = cell(COL_ORIGINAL_AMOUNT),
             currency = originalCurrency,
             roundingMode = RoundingMode.HALF_UP,
-        ) ?: throw IllegalArgumentException("Invalid '$COL_ORIGINAL_AMOUNT': '${cell(COL_ORIGINAL_AMOUNT)}'")
+        ) ?: throw IllegalArgumentException("原始金额 ($COL_ORIGINAL_AMOUNT) 格式无效")
 
         val primaryAmount = MoneyAmount.parse(
             decimalText = cell(COL_PRIMARY_AMOUNT),
             currency = primaryCurrency,
             roundingMode = RoundingMode.HALF_UP,
-        ) ?: throw IllegalArgumentException("Invalid '$COL_PRIMARY_AMOUNT': '${cell(COL_PRIMARY_AMOUNT)}'")
+        ) ?: throw IllegalArgumentException("折算金额 ($COL_PRIMARY_AMOUNT) 格式无效")
 
         val fxRate = cell(COL_FX_RATE).trim()
         requireNotNull(CurrencyRate.parsePositiveRate(fxRate)) {
-            "Invalid '$COL_FX_RATE': '$fxRate'"
+            "汇率 ($COL_FX_RATE) 格式无效"
         }
 
         val merchant = cell(COL_MERCHANT).trim()
-        require(merchant.isNotEmpty()) { "Missing '$COL_MERCHANT'" }
+        require(merchant.isNotEmpty()) { "缺少商户名称 ($COL_MERCHANT)" }
 
         val category = TransactionCategory.entries
             .firstOrNull { it.name.equals(cell(COL_CATEGORY).trim(), ignoreCase = true) }
@@ -178,7 +183,7 @@ class DualCurrencyCsvCodec {
             "true", "1", "yes" -> true
             "false", "0", "no" -> false
             "" -> defaultValue
-            else -> throw IllegalArgumentException("Invalid boolean value: '$raw'")
+            else -> throw IllegalArgumentException("布尔字段格式无效")
         }
 
     companion object {

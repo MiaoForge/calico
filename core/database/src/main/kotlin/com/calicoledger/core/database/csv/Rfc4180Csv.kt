@@ -43,7 +43,11 @@ internal object Rfc4180Csv {
                 }
             } else {
                 when (ch) {
-                    '"' -> inQuotes = true
+                    '"' -> if (currentField.isEmpty()) {
+                        inQuotes = true
+                    } else {
+                        currentField.append(ch)
+                    }
                     ',' -> {
                         currentRow.add(currentField.toString())
                         currentField.setLength(0)
