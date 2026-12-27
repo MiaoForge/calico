@@ -39,7 +39,8 @@ sealed interface BillZipExtractResult {
  * - Classifies `.xlsx`, `.zip` archives, legacy `.xls`/encrypted Office OLE2, `.pdf`,
  *   other archives (`.rar`/`.7z`/`.gz`), images, binary blobs, and text CSV files.
  * - Safely extracts `.csv` / `.xlsx` bill files from unencrypted `.zip` archives while
- *   detecting password-protected ZIPs and enforcing zip-slip / size limits.
+ *   detecting password-protected ZIPs and enforcing zip-slip and total decompression limits
+ *   across all entries (including skipped entries).
  * - Decodes text bytes automatically: UTF-8 BOM, UTF-16LE/BE BOM, strict UTF-8,
  *   and `GB18030` (superset of GBK/GB2312) fallback for official Alipay CSV exports.
  */
@@ -48,7 +49,7 @@ object BillFileDecoder {
     private const val BINARY_INSPECT_LIMIT = 4096
     private const val MAX_ZIP_ENTRIES = 100
     private const val MAX_SINGLE_ENTRY_BYTES = 20 * 1024 * 1024
-    private const val MAX_TOTAL_EXTRACTED_BYTES = 25 * 1024 * 1024
+    private const val MAX_TOTAL_INFLATED_BYTES = 25 * 1024 * 1024
 
     fun detectKind(bytes: ByteArray): BillFileKind {
         if (bytes.isEmpty()) return BillFileKind.EMPTY
@@ -89,6 +90,27 @@ object BillFileDecoder {
         if (!XlsxTableReader.isZipArchive(bytes)) return BillZipExtractResult.Corrupted
         if (XlsxTableReader.hasEncryptedFirstLocalHeader(bytes)) return BillZipExtractResult.Encrypted
 
+        // Pre-flight Central Directory check: rejects encrypted, unsafe, oversized, or bill-less
+        // archives without inflating a single byte.
+        when (val central = ZipArchiveInspector.inspectCentralDirectory(bytes, MAX_ZIP_ENTRIES)) {
+            ZipCentralDirectoryResult.TooManyEntries -> return BillZipExtractResult.TooLargeOrUnsafe
+            is ZipCentralDirectoryResult.Parsed -> {
+                if (central.entries.any { it.isEncrypted }) return BillZipExtractResult.Encrypted
+                if (central.entries.any { !isSafeEntryName(it.name) }) return BillZipExtractResult.TooLargeOrUnsafe
+                if (central.hasSizeOverflow || central.totalDeclaredUncompressedBytes > MAX_TOTAL_INFLATED_BYTES) {
+                    return BillZipExtractResult.TooLargeOrUnsafe
+                }
+                val hasCandidate = central.entries.any { entry ->
+                    !entry.isDirectory && isSupportedBillEntryName(entry.name)
+                }
+                if (!hasCandidate) return BillZipExtractResult.NoBillEntryFound
+            }
+
+            ZipCentralDirectoryResult.Unavailable -> Unit
+        }
+
+        // Streaming pass also enforces MAX_TOTAL_INFLATED_BYTES across ALL entries (including
+        // skipped ones) so forged central-directory sizes cannot bypass decompression limits.
         return extractBillEntriesWithCharset(bytes, Charsets.UTF_8)
             ?: extractBillEntriesWithCharset(bytes, GB18030)
             ?: BillZipExtractResult.Corrupted
@@ -97,7 +119,7 @@ object BillFileDecoder {
     private fun extractBillEntriesWithCharset(bytes: ByteArray, charset: Charset): BillZipExtractResult? {
         val candidates = mutableListOf<Pair<Int, ExtractedBillEntry>>()
         var entryCount = 0
-        var totalExtractedBytes = 0
+        var totalInflatedBytes = 0
 
         try {
             ZipInputStream(ByteArrayInputStream(bytes), charset).use { zis ->
@@ -111,22 +133,25 @@ object BillFileDecoder {
                     if (!isSafeEntryName(rawName)) {
                         return BillZipExtractResult.TooLargeOrUnsafe
                     }
-                    if (!entry.isDirectory && !isIgnoredMetadataEntry(rawName)) {
+
+                    val remaining = MAX_TOTAL_INFLATED_BYTES - totalInflatedBytes
+                    if (!entry.isDirectory && isSupportedBillEntryName(rawName)) {
                         val normalizedName = rawName.replace('\\', '/')
-                        val lower = normalizedName.lowercase(Locale.ROOT)
-                        if (lower.endsWith(".csv") || lower.endsWith(".xlsx")) {
-                            val remaining = (MAX_TOTAL_EXTRACTED_BYTES - totalExtractedBytes)
-                                .coerceAtMost(MAX_SINGLE_ENTRY_BYTES)
-                            if (remaining <= 0) {
-                                return BillZipExtractResult.TooLargeOrUnsafe
-                            }
-                            val entryBytes = XlsxTableReader.readBounded(zis, remaining)
-                                ?: return BillZipExtractResult.TooLargeOrUnsafe
-                            totalExtractedBytes += entryBytes.size
-                            val depth = normalizedName.count { it == '/' }
-                            val fileName = normalizedName.substringAfterLast('/')
-                            candidates.add(depth to ExtractedBillEntry(fileName = fileName, bytes = entryBytes))
+                        val entryCap = remaining.coerceAtMost(MAX_SINGLE_ENTRY_BYTES)
+                        val entryBytes = ZipArchiveInspector.readBounded(zis, entryCap)
+                            ?: return BillZipExtractResult.TooLargeOrUnsafe
+                        totalInflatedBytes += entryBytes.size
+                        val depth = normalizedName.count { it == '/' }
+                        val fileName = normalizedName.substringAfterLast('/')
+                        candidates.add(depth to ExtractedBillEntry(fileName = fileName, bytes = entryBytes))
+                    } else {
+                        // Drain skipped entries with the shared decompression budget so closeEntry()
+                        // never inflates an unbounded non-bill entry.
+                        val drained = ZipArchiveInspector.drainBounded(zis, remaining)
+                        if (drained < 0) {
+                            return BillZipExtractResult.TooLargeOrUnsafe
                         }
+                        totalInflatedBytes += drained
                     }
                     zis.closeEntry()
                 }
@@ -151,6 +176,12 @@ object BillFileDecoder {
 
         val sorted = candidates.sortedBy { it.first }.map { it.second }
         return BillZipExtractResult.Extracted(sorted)
+    }
+
+    private fun isSupportedBillEntryName(rawName: String): Boolean {
+        if (isIgnoredMetadataEntry(rawName)) return false
+        val lower = rawName.replace('\\', '/').lowercase(Locale.ROOT)
+        return lower.endsWith(".csv") || lower.endsWith(".xlsx")
     }
 
     private fun isSafeEntryName(rawName: String): Boolean {

@@ -223,6 +223,86 @@ class CsvImportHelperTest {
         assertEquals(6280L, persisted.captured.single().primaryAmountMinor)
     }
 
+    @Test
+    fun importsAllRecognizedBillEntriesInMultiCsvZipAndAggregatesSummaries() = runTest {
+        val storedTransactions = mutableListOf<Transaction>()
+        every { ledgerRepository.observeAllTransactions() } answers { flowOf(storedTransactions.toList()) }
+        coEvery { ledgerRepository.importTransactions(any(), any()) } answers {
+            val batch = firstArg<List<Transaction>>()
+            storedTransactions.addAll(batch)
+        }
+
+        val novCsv = """
+            交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注
+            2026-11-15 12:00:00,餐饮美食,星巴克,美式,支出,32.00,花呗,交易成功,202611150001,S1,
+        """.trimIndent()
+        val decCsv = """
+            交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注
+            2026-11-15 12:00:00,餐饮美食,星巴克,美式,支出,32.00,花呗,交易成功,202611150001,S1,
+            2026-12-10 18:30:00,交通出行,深圳地铁,乘车,支出,6.00,花呗,交易成功,202612100002,S2,
+        """.trimIndent()
+        val multiZip = buildZip(
+            linkedMapOf(
+                "alipay_2026_11.csv" to novCsv.toByteArray(Charsets.UTF_8),
+                "alipay_2026_12.csv" to decCsv.toByteArray(Charsets.UTF_8),
+            ),
+        )
+
+        val summary = helper.importBillBytes(multiZip)
+        assertEquals(2, summary.importedCount)
+        assertEquals(1, summary.duplicateCount)
+        assertEquals("支付宝账单", summary.formatLabel)
+        assertEquals(listOf("ali-202611150001", "ali-202612100002"), storedTransactions.map { it.id })
+        assertTrue(summary.toUserMessage().contains("导入 2 笔"))
+        assertTrue(summary.toUserMessage().contains("去重跳过 1 笔"))
+    }
+
+    @Test
+    fun continuesImportingLaterBillEntriesWhenEarlierRecognizedCsvInZipHasOnlyHeaders() = runTest {
+        val storedTransactions = mutableListOf<Transaction>()
+        every { ledgerRepository.observeAllTransactions() } answers { flowOf(storedTransactions.toList()) }
+        coEvery { ledgerRepository.importTransactions(any(), any()) } answers {
+            storedTransactions.addAll(firstArg<List<Transaction>>())
+        }
+
+        val headerOnlyAlipayCsv =
+            "交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注"
+        val populatedWeChatCsv = """
+            交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+            2026-12-26 09:00:00,商户消费,瑞幸咖啡,拿铁,支出,¥19.90,零钱,支付成功,4200009001,M9,/
+        """.trimIndent()
+        val mixedZip = buildZip(
+            linkedMapOf(
+                "01_alipay_empty.csv" to headerOnlyAlipayCsv.toByteArray(Charsets.UTF_8),
+                "02_wechat_dec.csv" to populatedWeChatCsv.toByteArray(Charsets.UTF_8),
+            ),
+        )
+
+        val summary = helper.importBillBytes(mixedZip)
+        assertEquals(1, summary.importedCount)
+        assertEquals("微信支付账单", summary.formatLabel)
+        assertEquals(listOf("wx-4200009001"), storedTransactions.map { it.id })
+    }
+
+    @Test
+    fun rejectsZipWithOversizedSkippedNonBillEntryCleanlyInChinese() = runTest {
+        val validCsv = """
+            交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号
+            2026-12-26 10:00:00,餐饮美食,瑞幸咖啡,拿铁,支出,19.90,花呗,交易成功,202612260099
+        """.trimIndent()
+        val zipWithHugeSkippedFile = buildZip(
+            linkedMapOf(
+                "readme.txt" to ByteArray(26 * 1024 * 1024),
+                "alipay.csv" to validCsv.toByteArray(Charsets.UTF_8),
+            ),
+        )
+
+        val summary = helper.importBillBytes(zipWithHugeSkippedFile)
+        assertEquals(0, summary.importedCount)
+        assertTrue(summary.toUserMessage().contains("过大或格式异常"))
+        coVerify(exactly = 0) { ledgerRepository.importTransactions(any(), any()) }
+    }
+
     private fun buildZip(
         entries: Map<String, ByteArray>,
         charset: Charset = Charsets.UTF_8,

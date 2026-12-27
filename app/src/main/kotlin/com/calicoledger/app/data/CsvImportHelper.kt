@@ -239,16 +239,64 @@ class CsvImportHelper @Inject constructor(
             }
 
             is BillZipExtractResult.Extracted -> {
+                var recognizedCount = 0
+                var totalImported = 0
+                var totalMerged = 0
+                var totalDuplicate = 0
+                var totalSkipped = 0
+                val contributingFormatLabels = linkedSetOf<String>()
+                val recognizedFormatLabels = linkedSetOf<String>()
+                var firstRecognizedError: String? = null
                 var fallback: ImportAttempt? = null
+
                 for (entry in extracted.entries) {
                     val attempt = importBillBytesInternal(entry.bytes, allowZipExtraction = false)
                     if (attempt.recognized) {
-                        return attempt
-                    }
-                    if (fallback == null) {
+                        recognizedCount++
+                        val s = attempt.summary
+                        totalImported += s.importedCount
+                        totalMerged += s.mergedCount
+                        totalDuplicate += s.duplicateCount
+                        totalSkipped += s.skippedCount
+                        if (s.formatLabel.isNotBlank()) {
+                            recognizedFormatLabels.add(s.formatLabel)
+                            if (s.importedCount > 0 || s.mergedCount > 0 || s.duplicateCount > 0) {
+                                contributingFormatLabels.add(s.formatLabel)
+                            }
+                        }
+                        if (firstRecognizedError == null && s.errorSummary != null) {
+                            firstRecognizedError = s.errorSummary
+                        }
+                    } else if (fallback == null) {
                         fallback = attempt
                     }
                 }
+
+                if (recognizedCount > 0) {
+                    val labels = contributingFormatLabels.ifEmpty { recognizedFormatLabels }
+                    val combinedFormatLabel = when {
+                        labels.isEmpty() -> "压缩包账单"
+                        labels.size == 1 -> labels.first()
+                        else -> labels.joinToString(" / ")
+                    }
+                    val effectiveError = if (totalImported == 0 && totalMerged == 0 && totalDuplicate == 0) {
+                        firstRecognizedError
+                    } else {
+                        null
+                    }
+                    return ImportAttempt(
+                        summary = CsvImportSummary(
+                            importedCount = totalImported,
+                            skippedCount = totalSkipped,
+                            formatLabel = combinedFormatLabel,
+                            errorSummary = effectiveError,
+                            duplicateCount = totalDuplicate,
+                            mergedCount = totalMerged,
+                        ),
+                        recognized = true,
+                    )
+                }
+
                 fallback ?: ImportAttempt(
                     summary = CsvImportSummary(
                         0,

@@ -199,6 +199,26 @@ class XlsxTableReaderTest {
         assertEquals(listOf(listOf("交易时间", "交易对方", "金额（元）")), rows)
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsXlsxWithOversizedCompressedNonWorksheetEntry() {
+        val sheetXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <sheetData/>
+            </worksheet>
+        """.trimIndent()
+        val bombXlsx = buildZip(
+            linkedMapOf(
+                "[Content_Types].xml" to "<Types/>".toByteArray(Charsets.UTF_8),
+                "xl/workbook.xml" to "<workbook/>".toByteArray(Charsets.UTF_8),
+                "xl/media/huge.bin" to ByteArray(26 * 1024 * 1024),
+                "xl/worksheets/sheet1.xml" to sheetXml.toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertTrue(XlsxTableReader.isXlsxZip(bombXlsx))
+        XlsxTableReader.readFirstSheetRows(bombXlsx)
+    }
+
     private fun buildZip(entries: Map<String, ByteArray>): ByteArray {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->

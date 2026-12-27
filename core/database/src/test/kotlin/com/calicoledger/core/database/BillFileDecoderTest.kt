@@ -109,6 +109,55 @@ class BillFileDecoderTest {
         assertEquals(BillZipExtractResult.TooLargeOrUnsafe, BillFileDecoder.extractBillEntriesFromZip(traversalZip))
     }
 
+    @Test
+    fun rejectsZipWithHighlyCompressedOversizedSkippedNonBillEntryBothViaCentralDirAndStreaming() {
+        // 26 MiB of zeros compresses to ~26 KiB inside a tiny ZIP, exceeding the 25 MiB cap.
+        val oversizedEntryBytes = ByteArray(26 * 1024 * 1024)
+        val validCsv = "交易时间,交易对方,收/支,金额,交易状态\n2026-12-26 10:00:00,星巴克,支出,38.00,交易成功"
+            .toByteArray(Charsets.UTF_8)
+        val zipWithOversizedSkippedEntry = buildZip(
+            linkedMapOf(
+                "readme.txt" to oversizedEntryBytes,
+                "alipay.csv" to validCsv,
+            ),
+        )
+        assertTrue(
+            "Expected highly compressed ZIP (<256 KiB), actual=${zipWithOversizedSkippedEntry.size}",
+            zipWithOversizedSkippedEntry.size < 256 * 1024,
+        )
+
+        // Central-directory fast path rejects without inflating.
+        assertEquals(BillFileKind.ZIP_ARCHIVE, BillFileDecoder.detectKind(zipWithOversizedSkippedEntry))
+        assertEquals(
+            BillZipExtractResult.TooLargeOrUnsafe,
+            BillFileDecoder.extractBillEntriesFromZip(zipWithOversizedSkippedEntry),
+        )
+
+        // Even when EOCD is corrupted/forged so central-directory pre-check is unavailable,
+        // the streaming pass must still cap inflation on skipped entries via drainBounded.
+        val forgedNoEocdZip = invalidateEocd(zipWithOversizedSkippedEntry)
+        assertEquals(BillFileKind.ZIP_ARCHIVE, BillFileDecoder.detectKind(forgedNoEocdZip))
+        assertEquals(
+            BillZipExtractResult.TooLargeOrUnsafe,
+            BillFileDecoder.extractBillEntriesFromZip(forgedNoEocdZip),
+        )
+    }
+
+    private fun invalidateEocd(zipBytes: ByteArray): ByteArray {
+        val copy = zipBytes.copyOf()
+        for (i in (copy.size - 22) downTo 0) {
+            if (copy[i] == 0x50.toByte() &&
+                copy[i + 1] == 0x4B.toByte() &&
+                copy[i + 2] == 0x05.toByte() &&
+                copy[i + 3] == 0x06.toByte()
+            ) {
+                copy[i] = 0x00
+                break
+            }
+        }
+        return copy
+    }
+
     private fun buildZip(
         entries: Map<String, ByteArray>,
         charset: Charset = Charsets.UTF_8,

@@ -4,8 +4,6 @@ import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.InputStream
 import java.nio.charset.Charset
 import java.util.zip.ZipInputStream
 import javax.xml.XMLConstants
@@ -20,6 +18,7 @@ object XlsxTableReader {
 
     private const val MAX_ZIP_ENTRIES = 500
     private const val MAX_XML_ENTRY_BYTES = 20 * 1024 * 1024
+    private const val MAX_TOTAL_INFLATED_BYTES = 25 * 1024 * 1024
     private val GB18030: Charset = Charset.forName("GB18030")
 
     fun isZipArchive(bytes: ByteArray): Boolean {
@@ -44,6 +43,9 @@ object XlsxTableReader {
      * Returns true only when [bytes] is an unencrypted OpenXML `.xlsx` spreadsheet package
      * (containing `xl/workbook.xml`, `xl/worksheets/sheet*.xml`, or `[Content_Types].xml` + `xl/...`),
      * distinguishing it from plain `.zip` archives and `.docx`/`.pptx` files.
+     *
+     * Inspects the ZIP Central Directory first so non-XLSX archives (including large or
+     * zip-bomb archives) are classified without inflating any entry payload.
      */
     fun isXlsxZip(bytes: ByteArray): Boolean {
         if (bytes.size < 4 ||
@@ -56,15 +58,52 @@ object XlsxTableReader {
         }
         if (hasEncryptedFirstLocalHeader(bytes)) return false
 
-        return inspectXlsxStructure(bytes, Charsets.UTF_8)
-            ?: inspectXlsxStructure(bytes, GB18030)
-            ?: false
+        when (val central = ZipArchiveInspector.inspectCentralDirectory(bytes, MAX_ZIP_ENTRIES)) {
+            ZipCentralDirectoryResult.TooManyEntries -> return false
+            is ZipCentralDirectoryResult.Parsed -> {
+                if (central.entries.any { it.isEncrypted }) return false
+                return hasXlsxEntries(central.entries)
+            }
+
+            ZipCentralDirectoryResult.Unavailable -> {
+                // Streaming fallback when EOCD/CEN is unavailable; enforce bounded draining on all entries.
+                return inspectXlsxStructureStreaming(bytes, Charsets.UTF_8)
+                    ?: inspectXlsxStructureStreaming(bytes, GB18030)
+                    ?: false
+            }
+        }
     }
 
-    private fun inspectXlsxStructure(bytes: ByteArray, charset: Charset): Boolean? {
+    private fun hasXlsxEntries(entries: List<ZipCentralEntry>): Boolean {
+        var hasContentTypes = false
+        var hasXlEntry = false
+        for (entry in entries) {
+            if (entry.isDirectory) continue
+            val name = entry.name.replace('\\', '/').trimStart('/')
+            if (name.equals("xl/workbook.xml", ignoreCase = true) ||
+                (name.startsWith("xl/worksheets/", ignoreCase = true) &&
+                    name.endsWith(".xml", ignoreCase = true))
+            ) {
+                return true
+            }
+            if (name.equals("[Content_Types].xml", ignoreCase = true)) {
+                hasContentTypes = true
+            }
+            if (name.startsWith("xl/", ignoreCase = true)) {
+                hasXlEntry = true
+            }
+            if (hasContentTypes && hasXlEntry) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun inspectXlsxStructureStreaming(bytes: ByteArray, charset: Charset): Boolean? {
         var hasContentTypes = false
         var hasXlEntry = false
         var entryCount = 0
+        var totalInflated = 0
         return try {
             ZipInputStream(ByteArrayInputStream(bytes), charset).use { zis ->
                 while (true) {
@@ -89,6 +128,10 @@ object XlsxTableReader {
                             return true
                         }
                     }
+                    // Bound inflation on skipped entries instead of letting closeEntry() inflate unboundedly.
+                    val drained = ZipArchiveInspector.drainBounded(zis, MAX_TOTAL_INFLATED_BYTES - totalInflated)
+                    if (drained < 0) return false
+                    totalInflated += drained
                     zis.closeEntry()
                 }
             }
@@ -104,9 +147,23 @@ object XlsxTableReader {
     fun readFirstSheetRows(bytes: ByteArray): List<List<String>> {
         if (!isXlsxZip(bytes)) return emptyList()
 
+        when (val central = ZipArchiveInspector.inspectCentralDirectory(bytes, MAX_ZIP_ENTRIES)) {
+            ZipCentralDirectoryResult.TooManyEntries ->
+                throw IllegalArgumentException("XLSX archive exceeds maximum entry limit")
+
+            is ZipCentralDirectoryResult.Parsed -> {
+                if (central.hasSizeOverflow || central.totalDeclaredUncompressedBytes > MAX_TOTAL_INFLATED_BYTES) {
+                    throw IllegalArgumentException("XLSX archive exceeds decompressed size limit")
+                }
+            }
+
+            ZipCentralDirectoryResult.Unavailable -> Unit
+        }
+
         var sharedStringsXml: ByteArray? = null
         val worksheets = sortedMapOf<String, ByteArray>()
         var entryCount = 0
+        var totalInflated = 0
 
         ZipInputStream(ByteArrayInputStream(bytes)).use { zis ->
             while (true) {
@@ -116,19 +173,26 @@ object XlsxTableReader {
                     throw IllegalArgumentException("XLSX archive exceeds maximum entry limit")
                 }
                 val name = entry.name.replace('\\', '/').trimStart('/')
-                if (!entry.isDirectory) {
-                    when {
-                        name.equals("xl/sharedStrings.xml", ignoreCase = true) -> {
-                            sharedStringsXml = readBounded(zis, MAX_XML_ENTRY_BYTES)
-                                ?: throw IllegalArgumentException("XLSX sharedStrings exceeds size limit")
-                        }
-
-                        name.startsWith("xl/worksheets/", ignoreCase = true) &&
-                            name.endsWith(".xml", ignoreCase = true) -> {
-                            worksheets[name] = readBounded(zis, MAX_XML_ENTRY_BYTES)
-                                ?: throw IllegalArgumentException("XLSX worksheet exceeds size limit")
-                        }
+                val remaining = MAX_TOTAL_INFLATED_BYTES - totalInflated
+                if (!entry.isDirectory && name.equals("xl/sharedStrings.xml", ignoreCase = true)) {
+                    val data = ZipArchiveInspector.readBounded(zis, remaining.coerceAtMost(MAX_XML_ENTRY_BYTES))
+                        ?: throw IllegalArgumentException("XLSX sharedStrings exceeds size limit")
+                    totalInflated += data.size
+                    sharedStringsXml = data
+                } else if (!entry.isDirectory &&
+                    name.startsWith("xl/worksheets/", ignoreCase = true) &&
+                    name.endsWith(".xml", ignoreCase = true)
+                ) {
+                    val data = ZipArchiveInspector.readBounded(zis, remaining.coerceAtMost(MAX_XML_ENTRY_BYTES))
+                        ?: throw IllegalArgumentException("XLSX worksheet exceeds size limit")
+                    totalInflated += data.size
+                    worksheets[name] = data
+                } else {
+                    val drained = ZipArchiveInspector.drainBounded(zis, remaining)
+                    if (drained < 0) {
+                        throw IllegalArgumentException("XLSX archive exceeds decompressed size limit")
                     }
+                    totalInflated += drained
                 }
                 zis.closeEntry()
             }
@@ -140,20 +204,6 @@ object XlsxTableReader {
 
         val sharedStrings = sharedStringsXml?.let(::parseSharedStrings).orEmpty()
         return parseWorksheet(sheetBytes, sharedStrings)
-    }
-
-    internal fun readBounded(input: InputStream, maxBytes: Int): ByteArray? {
-        val output = ByteArrayOutputStream()
-        val buffer = ByteArray(8 * 1024)
-        var total = 0
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            total += read
-            if (total > maxBytes) return null
-            output.write(buffer, 0, read)
-        }
-        return output.toByteArray()
     }
 
     private fun parseSharedStrings(xmlBytes: ByteArray): List<String> {
