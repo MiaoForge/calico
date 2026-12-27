@@ -49,6 +49,7 @@ data class UserPreferences(
     val includeRcUpdates: Boolean = false,
     val diagLoggingEnabled: Boolean = true,
     val merchantCategoryRules: Map<String, TransactionCategory> = emptyMap(),
+    val customAccounts: List<String> = emptyList(),
 ) {
     companion object {
         const val DEFAULT_MONTHLY_BUDGET_MINOR: Long = 800_000L
@@ -90,6 +91,7 @@ class UserPreferencesRepository @Inject constructor(
         val includeRcUpdates = prefs[KEY_INCLUDE_RC_UPDATES] ?: false
         val diagLoggingEnabled = prefs[KEY_DIAG_LOGGING_ENABLED] ?: true
         val merchantCategoryRules = decodeMerchantRules(prefs[KEY_MERCHANT_CATEGORY_RULES_JSON])
+        val customAccounts = decodeCustomAccounts(prefs[KEY_CUSTOM_ACCOUNTS_JSON])
 
         UserPreferences(
             primaryCurrency = primary,
@@ -108,6 +110,7 @@ class UserPreferencesRepository @Inject constructor(
             includeRcUpdates = includeRcUpdates,
             diagLoggingEnabled = diagLoggingEnabled,
             merchantCategoryRules = merchantCategoryRules,
+            customAccounts = customAccounts,
         )
     }
 
@@ -190,6 +193,15 @@ class UserPreferencesRepository @Inject constructor(
         }
     }
 
+    suspend fun addCustomAccount(account: String) {
+        if (ManualAccountOptions.normalize(account) == null) return
+        context.userPrefsDataStore.edit { prefs ->
+            val current = decodeCustomAccounts(prefs[KEY_CUSTOM_ACCOUNTS_JSON])
+            val updated = ManualAccountOptions.addCustomAccount(current, account)
+            prefs[KEY_CUSTOM_ACCOUNTS_JSON] = encodeCustomAccounts(updated)
+        }
+    }
+
     private fun decodeMerchantRules(rawJson: String?): Map<String, TransactionCategory> {
         if (rawJson.isNullOrBlank()) return emptyMap()
         return runCatching {
@@ -214,6 +226,22 @@ class UserPreferencesRepository @Inject constructor(
 
     companion object {
         private val rulesJson = Json { ignoreUnknownKeys = true }
+
+        internal fun decodeCustomAccounts(rawJson: String?): List<String> {
+            if (rawJson.isNullOrBlank()) return emptyList()
+            return runCatching {
+                val rawList = rulesJson.decodeFromString<List<String>>(rawJson)
+                var accounts = emptyList<String>()
+                for (entry in rawList) {
+                    accounts = ManualAccountOptions.addCustomAccount(accounts, entry)
+                }
+                accounts
+            }.getOrDefault(emptyList())
+        }
+
+        internal fun encodeCustomAccounts(accounts: List<String>): String =
+            rulesJson.encodeToString(accounts)
+
         private val KEY_PRIMARY_CURRENCY = stringPreferencesKey("primary_currency")
         private val KEY_SECONDARY_CURRENCY = stringPreferencesKey("secondary_currency")
         private val KEY_MONTHLY_BUDGET_MINOR = longPreferencesKey("monthly_budget_minor")
@@ -228,5 +256,6 @@ class UserPreferencesRepository @Inject constructor(
         private val KEY_INCLUDE_RC_UPDATES = booleanPreferencesKey("include_rc_updates")
         private val KEY_DIAG_LOGGING_ENABLED = booleanPreferencesKey("diag_logging_enabled")
         private val KEY_MERCHANT_CATEGORY_RULES_JSON = stringPreferencesKey("merchant_category_rules_json")
+        private val KEY_CUSTOM_ACCOUNTS_JSON = stringPreferencesKey("custom_accounts_json")
     }
 }

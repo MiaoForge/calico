@@ -318,6 +318,8 @@ fun CalicoAppShell(
         ManualAddTransactionSheet(
             primaryCurrency = ledgerState.primaryCurrency,
             converter = ledgerState.currencyConverter,
+            availableAccounts = ledgerState.availableAccounts,
+            onAddCustomAccount = ledgerViewModel::addCustomAccount,
             onSave = ledgerViewModel::saveManualTransaction,
             onClose = ledgerViewModel::closeManualAdd,
         )
