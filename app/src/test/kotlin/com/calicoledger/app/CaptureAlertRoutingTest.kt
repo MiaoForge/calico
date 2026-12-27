@@ -5,6 +5,7 @@ import com.calicoledger.app.alert.CaptureAlertRouter
 import com.calicoledger.app.data.PendingCapturePreview
 import com.calicoledger.app.data.ScreenEnrichOutcome
 import com.calicoledger.app.data.ScreenEnrichRouter
+import com.calicoledger.capture.base.ScreenshotRejectReason
 import com.calicoledger.core.model.CaptureSource
 import com.calicoledger.core.model.CurrencyCode
 import com.calicoledger.core.model.Transaction
@@ -144,5 +145,47 @@ class CaptureAlertRoutingTest {
 
         val capturedNew = ScreenEnrichRouter.resolveOutcomeFromPreview(samplePreview(isMerged = false))
         assertTrue(capturedNew is ScreenEnrichOutcome.CapturedNew)
+    }
+
+    @Test
+    fun mapsEachScreenshotRejectReasonToSpecificChineseMessage() {
+        val noText = ScreenEnrichRouter.resolveNoBillMessage(ScreenshotRejectReason.NO_OCR_TEXT)
+        val chat = ScreenEnrichRouter.resolveNoBillMessage(ScreenshotRejectReason.CHAT_SCREEN_DETECTED)
+        val unsupported = ScreenEnrichRouter.resolveNoBillMessage(ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE)
+        val missingAmount = ScreenEnrichRouter.resolveNoBillMessage(ScreenshotRejectReason.MISSING_AMOUNT)
+        val missingMerchant = ScreenEnrichRouter.resolveNoBillMessage(ScreenshotRejectReason.MISSING_MERCHANT)
+        val ioError = ScreenEnrichRouter.resolveNoBillMessage(null, error = "decode failed")
+
+        assertTrue(noText.contains("未识别到文字"))
+        assertTrue(chat.contains("聊天界面"))
+        assertTrue(unsupported.contains("不是支持的"))
+        assertTrue(missingAmount.contains("未识别到交易金额"))
+        assertTrue(missingMerchant.contains("未识别到商户名称"))
+        assertTrue(ioError.contains("失败"))
+
+        assertEquals(
+            6,
+            setOf(noText, chat, unsupported, missingAmount, missingMerchant, ioError).size,
+        )
+
+        assertEquals(
+            ScreenshotRejectReason.MISSING_MERCHANT,
+            ScreenEnrichRouter.pickMostInformativeRejectReason(
+                listOf(
+                    ScreenshotRejectReason.NO_OCR_TEXT,
+                    ScreenshotRejectReason.UNSUPPORTED_PAGE_STYLE,
+                    ScreenshotRejectReason.MISSING_MERCHANT,
+                ),
+            ),
+        )
+        assertEquals(
+            ScreenshotRejectReason.MISSING_AMOUNT,
+            ScreenEnrichRouter.pickMostInformativeRejectReason(
+                listOf(
+                    ScreenshotRejectReason.NO_OCR_TEXT,
+                    ScreenshotRejectReason.MISSING_AMOUNT,
+                ),
+            ),
+        )
     }
 }

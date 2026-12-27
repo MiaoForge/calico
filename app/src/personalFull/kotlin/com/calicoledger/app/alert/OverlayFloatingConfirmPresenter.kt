@@ -508,7 +508,7 @@ class OverlayFloatingConfirmPresenter @Inject constructor(
 
                                 is ScreenEnrichOutcome.NoBillDetected -> {
                                     rootRow.visibility = View.VISIBLE
-                                    showBubbleTip("未识别到凭证，请打开账单详情页再点小猫")
+                                    showBubbleTip(outcome.messageZh)
                                 }
 
                                 is ScreenEnrichOutcome.Unavailable -> {

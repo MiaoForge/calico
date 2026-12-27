@@ -89,11 +89,11 @@ class CaptureCenterViewModel @Inject constructor(
         }
         viewModelScope.launch {
             ingestionManager.importNotice.collect { notice ->
-                if (!notice.isNullOrBlank()) {
-                    if (notice.contains("未识别到")) {
-                        toastManager.showWarning(notice)
+                if (notice != null && notice.message.isNotBlank()) {
+                    if (notice.isWarning) {
+                        toastManager.showWarning(notice.message)
                     } else {
-                        toastManager.showSuccess(notice)
+                        toastManager.showSuccess(notice.message)
                     }
                     ingestionManager.clearImportNotice()
                 }

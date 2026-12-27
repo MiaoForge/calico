@@ -186,6 +186,51 @@ class RegexExpenseParserTest {
     }
 
     @Test
+    fun parsesScreenshotOcrAlipayAccountsAndBankCardTails() {
+        val bankCard = sanitizeAndParse(
+            raw = "截图识别账单：支付宝：付款成功，商户：星巴克咖啡，实付¥28.50，付款方式：招商银行储蓄卡(1234)",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(bankCard)
+        assertEquals(2850L, bankCard?.originalAmountMinor)
+        assertEquals("星巴克咖啡", bankCard?.merchant)
+        assertEquals("招商银行储蓄卡 ****1234", bankCard?.account)
+        assertTrue(bankCard?.isExpense == true)
+
+        val fallbackAlipayAccount = sanitizeAndParse(
+            raw = "截图识别账单：支付宝：付款成功，商户：美团，实付¥50",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(fallbackAlipayAccount)
+        assertEquals(5000L, fallbackAlipayAccount?.originalAmountMinor)
+        assertEquals("美团", fallbackAlipayAccount?.merchant)
+        assertEquals("支付宝", fallbackAlipayAccount?.account)
+        assertTrue(fallbackAlipayAccount?.isExpense == true)
+
+        val wechatWithAlipayMerchant = sanitizeAndParse(
+            raw = "截图识别账单：微信支付：支付成功，商户：上海支付宝信息技术有限公司，实付¥30.00",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(wechatWithAlipayMerchant)
+        assertEquals("微信支付", wechatWithAlipayMerchant?.account)
+        assertEquals("上海支付宝信息技术有限公司", wechatWithAlipayMerchant?.merchant)
+
+        val bankWithAlipayMerchant = sanitizeAndParse(
+            raw = "截图识别账单：银行：交易成功，商户：Alipay HK Services，实付HK$ 20.00",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(bankWithAlipayMerchant)
+        assertEquals("未知账户", bankWithAlipayMerchant?.account)
+
+        val rawAlipayPrefix = sanitizeAndParse(
+            raw = "支付宝：付款成功，商户：微信读书，实付¥30.00",
+            source = CaptureSource.SCREENSHOT_OCR,
+        )
+        assertNotNull(rawAlipayPrefix)
+        assertEquals("支付宝", rawAlipayPrefix?.account)
+    }
+
+    @Test
     fun rejectsNonTransactionMessages() {
         val noiseSamples = listOf(
             "【招商银行】您的验证码为824193，5分钟内有效。",
