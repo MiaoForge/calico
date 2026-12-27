@@ -1,5 +1,6 @@
 package com.calicoledger.app.ui.ledger
 
+import com.calicoledger.app.data.ManualAccountOptions
 import com.calicoledger.app.data.PendingCapturePreview
 import com.calicoledger.core.model.CurrencyCode
 import com.calicoledger.core.model.CurrencyConverter
@@ -113,6 +114,7 @@ data class LedgerUiState(
     val activePendingPreview: PendingCapturePreview? = null,
     val selectedDetailTransaction: Transaction? = null,
     val showManualAddSheet: Boolean = false,
+    val availableAccounts: List<String> = ManualAccountOptions.DEFAULT_ACCOUNTS,
     val currencyConverter: CurrencyConverter = CurrencyConverter(emptyList()),
     val whisperIndex: Int = 0,
     val isSimulating: Boolean = false,

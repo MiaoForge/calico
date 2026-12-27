@@ -3,6 +3,7 @@ package com.calicoledger.app.ui.ledger
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.calicoledger.app.data.CaptureIngestionManager
+import com.calicoledger.app.data.ManualAccountOptions
 import com.calicoledger.app.data.PendingCapturePreview
 import com.calicoledger.app.data.SimulationScenario
 import com.calicoledger.app.data.UserPreferences
@@ -114,6 +115,10 @@ class LedgerViewModel @Inject constructor(
         val syncedDetail = local.selectedDetailTransaction?.let { selected ->
             confirmed.firstOrNull { it.id == selected.id }
         }
+        val availableAccounts = ManualAccountOptions.resolve(
+            customAccounts = prefs.customAccounts,
+            transactionAccounts = (confirmed + pending).map { it.account },
+        )
 
         return LedgerUiState(
             selectedMonth = local.selectedMonth,
@@ -138,6 +143,7 @@ class LedgerViewModel @Inject constructor(
             activePendingPreview = activePreview,
             selectedDetailTransaction = syncedDetail,
             showManualAddSheet = local.showManualAddSheet,
+            availableAccounts = availableAccounts,
             currencyConverter = converter,
             whisperIndex = local.whisperIndex,
             isSimulating = local.isSimulating,
@@ -203,6 +209,13 @@ class LedgerViewModel @Inject constructor(
 
     fun closeManualAdd() {
         localState.update { it.copy(showManualAddSheet = false) }
+    }
+
+    fun addCustomAccount(account: String) {
+        val cleanAccount = ManualAccountOptions.normalize(account) ?: return
+        viewModelScope.launch {
+            preferencesRepository.addCustomAccount(cleanAccount)
+        }
     }
 
     fun openPendingTransaction(transaction: Transaction) {
@@ -362,6 +375,8 @@ class LedgerViewModel @Inject constructor(
             ?: return false
 
         val resolvedCategory = TransactionCategory.resolveForDirection(category, isExpense)
+        val cleanAccount = ManualAccountOptions.normalize(account)
+            ?: ManualAccountOptions.defaultSelectedAccount(currentState.availableAccounts)
         val txn = Transaction(
             id = "manual-${UUID.randomUUID()}",
             originalAmountMinor = snapshot.originalAmount.minorUnits,
@@ -371,7 +386,7 @@ class LedgerViewModel @Inject constructor(
             primaryCurrency = snapshot.primaryAmount.currency,
             merchant = cleanMerchant,
             category = resolvedCategory,
-            account = account.trim().ifEmpty { "手动账户" },
+            account = cleanAccount,
             mergedSources = listOf(CaptureSource.MANUAL),
             timestampEpochMs = timestampEpochMs,
             note = note?.trim()?.takeIf { it.isNotEmpty() },

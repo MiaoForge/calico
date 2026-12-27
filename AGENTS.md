@@ -32,6 +32,35 @@ guessing.
   redaction, cross-channel deduplication guards, flavor isolation, or Room
   schema checks without a concrete justification.
 
+## Code Review Rules
+
+- Compare the same scenario on the PR base and head. Report only defects the
+  change introduces or makes worse. If a defect already existed, explain what
+  the change adds to its impact or which new inputs can trigger it.
+- Establish reachability with an anonymized reproducer or a trace through real
+  callers. Rare or deliberately crafted inputs count when they can enter through
+  supported paths, such as a malformed CSV import or duplicate payment events
+  arriving out of order. A test that bypasses production guards to force an
+  impossible state does not justify a finding or a request for more coverage.
+- Anchor each finding to the changed line responsible. Describe the trigger,
+  affected flavor or upgrade path when relevant, and observable consequence.
+  Check the applicable safeguards before reporting. For example, verify that
+  a privileged component actually enters `storeCompliant`, or that an FX update
+  overwrites a booked amount. A display-only conversion is expected.
+
+### Review conversations and follow-up
+
+- Before posting findings, check existing review threads against the latest
+  PR revision. An outdated diff alone does not prove that a defect is fixed.
+- Resolve or reopen only threads started by Codex, and only when the available
+  tools and permissions allow it. Leave the status of threads started by human
+  reviewers or other bots unchanged.
+- Resolve a Codex thread once you verify that the fix addresses the original
+  trigger. If the same defect returns, reopen the original thread when possible.
+- If the issue persists, reply in the existing thread with any new evidence.
+  Avoid duplicate comments. If you cannot update a thread, do not claim that
+  you resolved or reopened it.
+
 ## 2. Architecture & Core Invariants
 
 Maintain explicit multi-module boundaries and one-way dependencies:
