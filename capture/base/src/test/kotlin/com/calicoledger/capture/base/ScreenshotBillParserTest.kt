@@ -467,6 +467,17 @@ class ScreenshotBillParserTest {
         val inlineTxn = (inlineCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
         assertEquals("盒马鲜生", inlineTxn.merchant)
         assertEquals(TransactionCategory.DAILY, inlineTxn.category)
+
+        val originalPriceBeforeAmount = parser.parseOcrLines(
+            listOf("支付成功", "原价 ¥100.00", "实付¥80.00", "商品说明", "盒马鲜生"),
+            baseTime,
+        )
+        assertNotNull(originalPriceBeforeAmount)
+        val originalPriceCaptured = pipeline.process(originalPriceBeforeAmount!!) as CapturePipelineResult.Captured
+        val originalPriceTxn = (originalPriceCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("盒马鲜生", originalPriceTxn.merchant)
+        assertEquals(8000L, originalPriceTxn.originalAmountMinor)
+        assertEquals(TransactionCategory.DAILY, originalPriceTxn.category)
     }
 
     @Test
@@ -505,6 +516,16 @@ class ScreenshotBillParserTest {
         val refundTxn = (refundCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
         assertEquals(2000L, refundTxn.originalAmountMinor)
         assertFalse(refundTxn.isExpense)
+
+        val unsignedPaidWithRefund = parser.parseOcrLines(
+            listOf("支付宝", "商户：星巴克", "实付¥100.00", "已退款", "退款金额", "20.00元"),
+            baseTime,
+        )
+        assertNotNull(unsignedPaidWithRefund)
+        val unsignedRefundCaptured = pipeline.process(unsignedPaidWithRefund!!) as CapturePipelineResult.Captured
+        val unsignedRefundTxn = (unsignedRefundCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals(2000L, unsignedRefundTxn.originalAmountMinor)
+        assertFalse(unsignedRefundTxn.isExpense)
     }
 
     @Test

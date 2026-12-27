@@ -286,16 +286,17 @@ class ScreenshotBillParser(
     }
 
     private fun extractPrimaryAmount(lines: List<String>): ExtractedPrimaryAmount? {
-        // 1. Prefer amount attached to or right after explicit non-refund primary-amount labels.
-        // Match the label before secondary-price checks so inline discount annotations such as
-        // "实付¥80.00 (已优惠20.00元)" keep the paid amount.
-        findLabeledAmount(lines, SORTED_AMOUNT_LABEL_PREFIXES)?.let { return it }
-
-        // 1b. Prioritize refund-amount labels only on refund receipts without a negative hero payment.
+        // 1a. On a refund receipt without a negative payment hero amount, prioritize explicit
+        // refund-amount labels before original payment labels so amount and direction match.
         val isRefundReceipt = hasRefundStatusMarker(lines) && !hasNegativePrimaryAmountCandidate(lines)
         if (isRefundReceipt) {
             findLabeledAmount(lines, REFUND_AMOUNT_LABEL_PREFIXES)?.let { return it }
         }
+
+        // 1b. Prefer amount attached to or right after explicit non-refund primary-amount labels.
+        // Match the label before secondary-price checks so inline discount annotations such as
+        // "实付¥80.00 (已优惠20.00元)" keep the paid amount.
+        findLabeledAmount(lines, SORTED_AMOUNT_LABEL_PREFIXES)?.let { return it }
 
         // 2. Skip secondary price/balance/rate lines and pick first currency-annotated amount.
         for (i in lines.indices) {
@@ -492,7 +493,7 @@ class ScreenshotBillParser(
         for (i in scanStart until lines.size) {
             if (i in metadataValueIndices) continue
             val candidate = lines[i]
-            if (isInlineMetadataRow(candidate)) continue
+            if (isInlineMetadataRow(candidate) || isNonMerchantPriceLine(candidate)) continue
             if (isValidMerchant(candidate)) {
                 return cleanMerchantValue(candidate)
             }
@@ -512,7 +513,7 @@ class ScreenshotBillParser(
             if (i in metadataValueIndices) continue
             val candidate = lines[i]
             if (isNavHeaderLine(candidate)) break
-            if (isInlineMetadataRow(candidate)) continue
+            if (isInlineMetadataRow(candidate) || isNonMerchantPriceLine(candidate)) continue
             if (isValidMerchant(candidate)) return candidate
         }
         return null
@@ -520,6 +521,12 @@ class ScreenshotBillParser(
 
     private fun isInlineMetadataRow(text: String): Boolean =
         ALL_METADATA_LABELS.any { startsWithLabelBoundary(text, it) }
+
+    private fun isNonMerchantPriceLine(text: String): Boolean =
+        isSecondaryPriceLabel(text) ||
+            SORTED_AMOUNT_LABEL_PREFIXES.any { startsWithAmountLabel(text, it) } ||
+            REFUND_AMOUNT_LABEL_PREFIXES.any { startsWithAmountLabel(text, it) } ||
+            ORDER_AMOUNT_LABEL_PREFIXES.any { startsWithAmountLabel(text, it) }
 
     private fun extractAccount(lines: List<String>): String? {
         extractLabeledValue(lines, ACCOUNT_LABEL_PREFIXES, ::isValidAccountValue)?.let {
@@ -975,6 +982,11 @@ class ScreenshotBillParser(
         private val REFUND_AMOUNT_LABEL_PREFIXES = listOf(
             "退款金额",
             "退款金額",
+        )
+
+        private val ORDER_AMOUNT_LABEL_PREFIXES = listOf(
+            "订单金额",
+            "訂單金額",
         )
 
         private val SORTED_AMOUNT_LABEL_PREFIXES = AMOUNT_LABEL_PREFIXES.sortedByDescending { it.length }
