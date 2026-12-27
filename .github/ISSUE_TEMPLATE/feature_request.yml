@@ -1,0 +1,49 @@
+name: Feature Request / 功能建议
+description: Propose a new feature, UX improvement, or workflow enhancement (提出新功能或体验改进建议)
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or Use Case / 场景与痛点
+      description: What problem does this solve, or what workflow are you trying to improve? (English or 中文)
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution / 建议方案
+      description: Describe the behavior, UI, or capability you would like to see.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: target_flavor
+    attributes:
+      label: Target Flavor(s) / 目标构建版本
+      description: Note that storeCompliant must not add privileged permissions (Accessibility, RECEIVE_SMS, READ_SMS, overlay, etc.).
+      options:
+        - Both personalFull and storeCompliant
+        - personalFull only (requires privileged permissions or sideload-only APIs)
+        - storeCompliant only
+        - Not sure
+    validations:
+      required: true
+
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Privacy, Compliance & Data Impact / 隐私、合规与数据影响
+      description: Optional. Mention if this involves new Android permissions, network calls, AI prompts, or Room database changes.
+    validations:
+      required: false
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Alternatives or Additional Context / 备选方案或补充说明
+      description: Optional. Links, mockups, or references to docs/PRD-zh.md.
+    validations:
+      required: false

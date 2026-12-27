@@ -1,0 +1,103 @@
+name: Bug Report / 缺陷反馈
+description: Report a crash, unexpected behavior, or flavor/capture bug (报告崩溃、异常行为或捕获问题)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Privacy Notice / 隐私提醒**
+        > Never post real bank card numbers, account balances, phone numbers, real names, order IDs, or AI API keys in public issues or screenshots. Use anonymized samples or export privacy-safe logs via **Settings -> 诊断日志**.
+        > 请勿在公开 Issue 或截图中包含真实银行卡号、账户余额、手机号、姓名、订单流水号或 AI API Key。请对样本脱敏，或通过「设置 -> 诊断日志」导出隐私安全的诊断日志。
+
+  - type: dropdown
+    id: flavor
+    attributes:
+      label: Build Flavor / 构建版本
+      description: Which build flavor are you using?
+      options:
+        - personalFull (Personal Sideload / 个人全功能版)
+        - storeCompliant (App Store Compliant / 商店合规版)
+        - Unknown / Built from source
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App Version / 应用版本
+      description: Version tag or commit SHA (e.g. v0.1.0).
+      placeholder: "v0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Device, Android Version & ROM / 设备与系统版本
+      description: OEM ROM details help diagnose NotificationListener, Accessibility, and background quirks.
+      placeholder: "e.g. Pixel 9, Android 16 / Xiaomi 14, HyperOS 2 (Android 15)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected Area / 涉及模块
+      options:
+        - Auto-Capture (Notification / SMS / Accessibility / Screenshot OCR)
+        - Deduplication & Merchant Enrichment
+        - Dual-Currency & FX Snapshots
+        - Bill Import / CSV Export (WeChat / Alipay / Calico CSV)
+        - BYOK AI Notes & PII Sanitization
+        - UI / Theme / Navigation
+        - In-App OTA Updater (personalFull)
+        - Build / Flavor Isolation / Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened? / 问题描述
+      description: Describe the bug clearly and concisely (English or 中文).
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior / 预期行为
+      description: What did you expect to happen instead?
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. Go to '...'
+        2. Trigger '...'
+        3. Observe '...'
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic logs or anonymized sample / 诊断日志或脱敏样本
+      description: Optional. Paste privacy-safe logs from Settings -> 诊断日志 or anonymized input/output.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Pre-submission checklist / 提交前确认
+      options:
+        - label: I have removed/redacted all personal financial data (card numbers, balances, phone numbers, names, order IDs, API keys) from text and screenshots. / 我已清除文本与截图中的所有个人敏感财务信息与 API Key。
+          required: true
+        - label: I searched existing issues to make sure this is not a duplicate. / 我已检索现有 Issue，确认未重复提交。
+          required: false

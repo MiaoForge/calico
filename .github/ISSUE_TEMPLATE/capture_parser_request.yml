@@ -1,0 +1,79 @@
+name: Capture / Parser Support / 捕获与解析适配
+description: Request support for a bank SMS, payment notification, email bill, OCR receipt, or CSV/XLSX format (申请适配新的银行短信、支付通知、邮件账单或导出格式)
+title: "[Parser]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Mandatory Anonymization / 必须先脱敏**
+        > Replace real card digits with `1234`, names with `USER`, phone numbers with `138****0000`, order numbers with `ORDER_XXX`, and real amounts/balances with fake values — while preserving exact punctuation, currency symbols, and line breaks.
+        > 请务必将真实卡号替换为 `1234`、姓名替换为 `USER`、手机号替换为 `138****0000`、订单号替换为 `ORDER_XXX`、金额与余额改为模拟数值，但**保留原始标点、币种符号与换行格式**。
+
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Capture Channel / 捕获渠道
+      options:
+        - Payment Notification (NotificationListenerService)
+        - Real-time Bank SMS (personalFull)
+        - Accessibility Payment Completion Page (personalFull)
+        - Screenshot OCR
+        - Email Statement
+        - Bill File Import (CSV / XLSX)
+    validations:
+      required: true
+
+  - type: input
+    id: source
+    attributes:
+      label: Source App / Bank / Institution / 来源应用或银行
+      placeholder: "e.g. BOCHK (中银香港), CMB (招商银行), HSBC HK, Alipay"
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Flavor & App Version / 构建版本与版本号
+      placeholder: "e.g. personalFull v0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: currency_type
+    attributes:
+      label: Currency & Transaction Direction / 币种与收支类型
+      placeholder: "e.g. HKD Expense / CNY Refund / USD Credit Card"
+    validations:
+      required: true
+
+  - type: textarea
+    id: sample
+    attributes:
+      label: Anonymized Sample / 脱敏后的原始样本
+      description: Paste anonymized notification title/body, SMS text, OCR text, or CSV header + 1–2 fake rows.
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected_fields
+    attributes:
+      label: Expected Parsed Result / 期望解析结果
+      placeholder: |
+        - Direction: Expense / Income
+        - Amount & Currency: 42.50 HKD
+        - Merchant: Demo Coffee
+        - Card last 4 (if any): 1234
+        - Notes / special cases: (e.g. Traditional Chinese, refund, foreign currency settlement)
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy_confirm
+    attributes:
+      label: Privacy Confirmation / 隐私确认
+      options:
+        - label: I confirm all sensitive personal data (real card numbers, balances, phone numbers, names, order IDs) has been anonymized in the sample above. / 我确认上方样本已完成脱敏，不包含真实个人财务信息。
+          required: true

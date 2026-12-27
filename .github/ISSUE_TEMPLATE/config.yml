@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Product Requirements Document (PRD v1.1)
+    url: https://github.com/MiaoForge/calico/blob/main/docs/PRD-zh.md
+    about: Check product scope, dual-flavor policy, and frozen design invariants before opening an issue.
+  - name: Contributor & Architecture Guidelines (AGENTS.md)
+    url: https://github.com/MiaoForge/calico/blob/main/AGENTS.md
+    about: Review module boundaries, privacy rules, coding conventions, and local verification steps.
