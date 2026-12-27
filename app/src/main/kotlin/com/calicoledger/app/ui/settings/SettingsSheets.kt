@@ -86,6 +86,7 @@ import com.calicoledger.app.ui.components.findActivity
 import com.calicoledger.app.ui.theme.CalicoTheme
 import com.calicoledger.app.ui.theme.TabularAmountStyle
 import com.calicoledger.app.update.UpdateDownloadState
+import com.calicoledger.app.update.formatUpdateDownloadProgress
 import com.calicoledger.capture.base.CaptureChannelDescriptor
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.core.model.CurrencyRate
@@ -809,8 +810,6 @@ internal fun AppUpdateBottomSheet(
 
                     when (val dlState = state.updateDownloadState) {
                         is UpdateDownloadState.Downloading -> {
-                            val totalMb = (dlState.totalBytes / (1024f * 1024f)).coerceAtLeast(0.1f)
-                            val doneMb = dlState.downloadedBytes / (1024f * 1024f)
                             LinearProgressIndicator(
                                 progress = { dlState.progressPercent / 100f },
                                 color = colors.primary,
@@ -818,7 +817,11 @@ internal fun AppUpdateBottomSheet(
                                 modifier = Modifier.fillMaxWidth(),
                             )
                             Text(
-                                text = "下载中 ${dlState.progressPercent}%（%.1f / %.1f MB）".format(doneMb, totalMb),
+                                text = formatUpdateDownloadProgress(
+                                    progressPercent = dlState.progressPercent,
+                                    downloadedBytes = dlState.downloadedBytes,
+                                    totalBytes = dlState.totalBytes,
+                                ),
                                 style = TabularAmountStyle.copy(fontSize = 11.sp),
                                 color = colors.textMuted,
                             )

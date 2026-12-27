@@ -3,6 +3,7 @@ package com.calicoledger.app
 import com.calicoledger.app.update.GitHubReleaseAsset
 import com.calicoledger.app.update.GitHubReleaseDto
 import com.calicoledger.app.update.SemanticVersion
+import com.calicoledger.app.update.formatUpdateDownloadProgress
 import com.calicoledger.app.update.parseSha256FromChecksums
 import com.calicoledger.app.update.selectLatestUpdate
 import org.junit.Assert.assertEquals
@@ -88,5 +89,33 @@ class AppVersionComparatorTest {
         assertEquals(sampleHash, parseSha256FromChecksums(text, "calico-ledger-v0.1.0-personalFull.apk"))
         assertEquals(otherHash, parseSha256FromChecksums(text, "calico-ledger-v0.1.0-storeCompliant.apk"))
         assertNull(parseSha256FromChecksums(text, "missing.apk"))
+    }
+
+    @Test
+    fun formatsDownloadProgressWithoutFormatSpecifierCrash() {
+        assertEquals(
+            "下载中 0%（0.0 / 44.9 MB）",
+            formatUpdateDownloadProgress(
+                progressPercent = 0,
+                downloadedBytes = 0L,
+                totalBytes = 47_094_509L,
+            ),
+        )
+        assertEquals(
+            "下载中 50%（22.5 / 44.9 MB）",
+            formatUpdateDownloadProgress(
+                progressPercent = 50,
+                downloadedBytes = 23_547_254L,
+                totalBytes = 47_094_509L,
+            ),
+        )
+        assertEquals(
+            "下载中 100%（0.0 / 0.1 MB）",
+            formatUpdateDownloadProgress(
+                progressPercent = 120,
+                downloadedBytes = -5L,
+                totalBytes = 0L,
+            ),
+        )
     }
 }

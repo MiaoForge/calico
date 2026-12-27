@@ -477,7 +477,14 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun downloadUpdate() {
-        val candidate = _uiState.value.updateCandidate ?: return
+        val currentState = _uiState.value
+        val candidate = currentState.updateCandidate ?: return
+        if (
+            currentState.updateDownloadState is UpdateDownloadState.Downloading ||
+            currentState.updateDownloadState is UpdateDownloadState.Verifying
+        ) {
+            return
+        }
         viewModelScope.launch {
             appUpdateManager.downloadAndVerifyApk(candidate).collect { dlState ->
                 _uiState.update { it.copy(updateDownloadState = dlState) }

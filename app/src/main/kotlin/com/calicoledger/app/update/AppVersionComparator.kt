@@ -133,3 +133,16 @@ fun parseSha256FromChecksums(checksumsText: String, targetFileName: String): Str
     }
     return null
 }
+
+fun formatUpdateDownloadProgress(
+    progressPercent: Int,
+    downloadedBytes: Long,
+    totalBytes: Long,
+): String {
+    val safePercent = progressPercent.coerceIn(0, 100)
+    val doneMb = (downloadedBytes.coerceAtLeast(0L) / (1024.0 * 1024.0))
+    val totalMb = (totalBytes.coerceAtLeast(0L) / (1024.0 * 1024.0)).coerceAtLeast(0.1)
+    val doneText = String.format(java.util.Locale.US, "%.1f", doneMb)
+    val totalText = String.format(java.util.Locale.US, "%.1f", totalMb)
+    return "下载中 ${safePercent}%（$doneText / $totalText MB）"
+}

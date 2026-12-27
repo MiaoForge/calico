@@ -38,6 +38,10 @@ class GitHubAppUpdateManager @Inject constructor(
         .readTimeout(15, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
+    private val downloadClient = httpClient.newBuilder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
 
     override suspend fun checkForUpdate(includePrerelease: Boolean): UpdateCheckResult =
         withContext(Dispatchers.IO) {
@@ -107,10 +111,12 @@ class GitHubAppUpdateManager @Inject constructor(
             .build()
 
         try {
+            diagRecorder.record("update download start tag=${candidate.tagName} size=${candidate.apkSizeBytes}")
             emit(UpdateDownloadState.Downloading(progressPercent = 0, downloadedBytes = 0L, totalBytes = candidate.apkSizeBytes))
-            httpClient.newCall(downloadRequest).execute().use { response ->
+            downloadClient.newCall(downloadRequest).execute().use { response ->
                 if (!response.isSuccessful) {
-                    emit(UpdateDownloadState.Failed("下载失败，请稍后重试"))
+                    diagRecorder.record("update download fail tag=${candidate.tagName} reason=HTTP_${response.code}")
+                    emit(UpdateDownloadState.Failed("下载失败（HTTP ${response.code}），请稍后重试"))
                     return@flow
                 }
                 val body = response.body
@@ -147,29 +153,35 @@ class GitHubAppUpdateManager @Inject constructor(
                 val checksumText = fetchText(checksumsUrl)
                 if (checksumText == null) {
                     targetFile.delete()
+                    diagRecorder.record("update verify fail tag=${candidate.tagName} reason=CHECKSUM_FETCH")
                     emit(UpdateDownloadState.Failed("校验文件获取失败，请重新下载"))
                     return@flow
                 }
                 val expectedHash = parseSha256FromChecksums(checksumText, candidate.apkAssetName)
                 if (expectedHash == null) {
                     targetFile.delete()
+                    diagRecorder.record("update verify fail tag=${candidate.tagName} reason=CHECKSUM_MISSING")
                     emit(UpdateDownloadState.Failed("安装包校验信息缺失，请重新下载"))
                     return@flow
                 }
                 val actualHash = computeSha256(targetFile)
                 if (!actualHash.equals(expectedHash, ignoreCase = true)) {
                     targetFile.delete()
+                    diagRecorder.record("update verify fail tag=${candidate.tagName} reason=SHA256_MISMATCH")
                     emit(UpdateDownloadState.Failed("安装包校验失败，请重新下载"))
                     return@flow
                 }
             }
 
+            diagRecorder.record("update download ready tag=${candidate.tagName} bytes=${targetFile.length()}")
             emit(UpdateDownloadState.ReadyToInstall(targetFile))
         } catch (_: IOException) {
             targetFile.delete()
+            diagRecorder.record("update download fail tag=${candidate.tagName} reason=IO_ERROR")
             emit(UpdateDownloadState.Failed("下载中断，请检查网络后重试"))
         } catch (_: Exception) {
             targetFile.delete()
+            diagRecorder.record("update download fail tag=${candidate.tagName} reason=UNEXPECTED")
             emit(UpdateDownloadState.Failed("更新下载失败，请稍后重试"))
         }
     }.flowOn(Dispatchers.IO)
