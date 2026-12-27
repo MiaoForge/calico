@@ -27,7 +27,7 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
-      pull-requests: read
+      pull-requests: write
       statuses: write
     steps:
       # Never check out or execute the PR head with a write token.
@@ -35,7 +35,7 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-      - name: Publish review status on the current PR head
+      - name: Resolve prior Codex findings and publish review status
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
