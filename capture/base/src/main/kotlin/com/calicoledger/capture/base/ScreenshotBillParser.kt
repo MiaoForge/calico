@@ -286,23 +286,15 @@ class ScreenshotBillParser(
     }
 
     private fun extractPrimaryAmount(lines: List<String>): ExtractedPrimaryAmount? {
-        // 1. Prefer amount attached to or right after explicit primary-amount labels (skips List Price / Exchange Rate).
-        for (i in lines.indices) {
-            val line = lines[i]
-            if (isSecondaryPriceLabel(line)) continue
-            val matchedPrefix = SORTED_AMOUNT_LABEL_PREFIXES.firstOrNull { label ->
-                startsWithAmountLabel(line, label)
-            }
-            if (matchedPrefix != null) {
-                val inlineValue = line.substring(matchedPrefix.length).trimStart(':', '：', ' ').trim()
-                if (inlineValue.isNotEmpty()) {
-                    extractSingleAmount(inlineValue, lineIndex = i)?.let { return it }
-                }
-                val nextLine = lines.getOrNull(i + 1)
-                if (nextLine != null && !isSecondaryPriceLabel(nextLine)) {
-                    extractSingleAmount(nextLine, lineIndex = i + 1)?.let { return it }
-                }
-            }
+        // 1. Prefer amount attached to or right after explicit non-refund primary-amount labels.
+        // Match the label before secondary-price checks so inline discount annotations such as
+        // "实付¥80.00 (已优惠20.00元)" keep the paid amount.
+        findLabeledAmount(lines, SORTED_AMOUNT_LABEL_PREFIXES)?.let { return it }
+
+        // 1b. Prioritize refund-amount labels only on refund receipts without a negative hero payment.
+        val isRefundReceipt = hasRefundStatusMarker(lines) && !hasNegativePrimaryAmountCandidate(lines)
+        if (isRefundReceipt) {
+            findLabeledAmount(lines, REFUND_AMOUNT_LABEL_PREFIXES)?.let { return it }
         }
 
         // 2. Skip secondary price/balance/rate lines and pick first currency-annotated amount.
@@ -334,6 +326,45 @@ class ScreenshotBillParser(
             }
         }
         return null
+    }
+
+    private fun findLabeledAmount(
+        lines: List<String>,
+        sortedLabels: List<String>,
+    ): ExtractedPrimaryAmount? {
+        for (i in lines.indices) {
+            val line = lines[i]
+            val matchedPrefix = sortedLabels.firstOrNull { label ->
+                startsWithAmountLabel(line, label)
+            } ?: continue
+            val inlineValue = line.substring(matchedPrefix.length).trimStart(':', '：', ' ').trim()
+            if (inlineValue.isNotEmpty()) {
+                extractSingleAmount(inlineValue, lineIndex = i)?.let { return it }
+            }
+            val nextLine = lines.getOrNull(i + 1)
+            if (nextLine != null && !isSecondaryPriceLabel(nextLine)) {
+                extractSingleAmount(nextLine, lineIndex = i + 1)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun hasRefundStatusMarker(lines: List<String>): Boolean =
+        lines.any { line ->
+            REFUND_STATUS_MARKERS.any { marker -> line.contains(marker, ignoreCase = true) }
+        }
+
+    private fun hasNegativePrimaryAmountCandidate(lines: List<String>): Boolean {
+        for (i in lines.indices) {
+            val line = lines[i]
+            if (isSecondaryPriceContext(lines, i) || isSecondaryPriceContext(lines, i - 1)) continue
+            if (EXCHANGE_RATE_FORMULA_REGEX.containsMatchIn(line)) continue
+            val currencyMatch = extractCurrencyAnnotatedAmount(line, lineIndex = i)
+            if (currencyMatch?.sign == AmountSign.MINUS) return true
+            val bareMatch = extractSignedBareAmount(line, lineIndex = i)
+            if (bareMatch?.sign == AmountSign.MINUS) return true
+        }
+        return false
     }
 
     private fun extractSingleAmount(text: String, lineIndex: Int): ExtractedPrimaryAmount? {
@@ -666,11 +697,8 @@ class ScreenshotBillParser(
         sign: AmountSign,
         lines: List<String>,
     ): TransactionDirection {
-        if (sign != AmountSign.MINUS) {
-            val isRefund = lines.any { line ->
-                REFUND_STATUS_MARKERS.any { marker -> line.contains(marker, ignoreCase = true) }
-            }
-            if (isRefund) return TransactionDirection.REFUND
+        if (sign != AmountSign.MINUS && hasRefundStatusMarker(lines)) {
+            return TransactionDirection.REFUND
         }
         if (sign == AmountSign.PLUS) return TransactionDirection.INCOME
         if (sign == AmountSign.NONE) {
@@ -935,10 +963,13 @@ class ScreenshotBillParser(
             "交易金額",
             "收款金额",
             "收款金額",
-            "退款金额",
-            "退款金額",
             "金额",
             "金額",
+        )
+
+        private val REFUND_AMOUNT_LABEL_PREFIXES = listOf(
+            "退款金额",
+            "退款金額",
         )
 
         private val SORTED_AMOUNT_LABEL_PREFIXES = AMOUNT_LABEL_PREFIXES.sortedByDescending { it.length }
@@ -972,6 +1003,8 @@ class ScreenshotBillParser(
             "积分抵扣",
             "手续费",
             "手續費",
+            "退款金额",
+            "退款金額",
             "WePoints",
         )
 
@@ -1062,6 +1095,7 @@ class ScreenshotBillParser(
                 COUNTERPARTY_ACCOUNT_LABELS +
                 ACCOUNT_LABEL_PREFIXES +
                 AMOUNT_LABEL_PREFIXES +
+                REFUND_AMOUNT_LABEL_PREFIXES +
                 NON_MERCHANT_METADATA_LABELS
             ).distinct()
 

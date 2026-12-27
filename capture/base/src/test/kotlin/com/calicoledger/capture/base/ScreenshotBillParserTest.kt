@@ -456,6 +456,44 @@ class ScreenshotBillParserTest {
     }
 
     @Test
+    fun preservesDiscountAnnotatedPrimaryAmountAndScopesRefundAmountToRefundReceipts() = runTest {
+        val pipeline = CapturePipeline(
+            primaryCurrency = CurrencyCode.CNY,
+            currencyConverter = CurrencyConverter(emptyList()),
+        )
+
+        val discountedLine = parser.parseOcrLines(
+            listOf("支付成功", "商户：星巴克", "订单金额 ¥100.00", "实付¥80.00 (已优惠20.00元)"),
+            baseTime,
+        )
+        assertNotNull(discountedLine)
+        val discountedCaptured = pipeline.process(discountedLine!!) as CapturePipelineResult.Captured
+        val discountedTxn = (discountedCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals(8000L, discountedTxn.originalAmountMinor)
+        assertTrue(discountedTxn.isExpense)
+
+        val paymentWithRefundRow = parser.parseOcrLines(
+            listOf("支付宝", "商户：星巴克", "-¥100.00", "交易成功", "退款金额", "20.00元", "付款方式", "花呗"),
+            baseTime,
+        )
+        assertNotNull(paymentWithRefundRow)
+        val paymentCaptured = pipeline.process(paymentWithRefundRow!!) as CapturePipelineResult.Captured
+        val paymentTxn = (paymentCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals(10000L, paymentTxn.originalAmountMinor)
+        assertTrue(paymentTxn.isExpense)
+
+        val refundReceipt = parser.parseOcrLines(
+            listOf("支付宝", "商户：星巴克", "已退款", "订单金额 ¥100.00", "退款金额", "20.00元", "付款方式", "花呗"),
+            baseTime,
+        )
+        assertNotNull(refundReceipt)
+        val refundCaptured = pipeline.process(refundReceipt!!) as CapturePipelineResult.Captured
+        val refundTxn = (refundCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals(2000L, refundTxn.originalAmountMinor)
+        assertFalse(refundTxn.isExpense)
+    }
+
+    @Test
     fun reportsSpecificRejectionReasonsForEmptyChatUnsupportedMissingAmountAndMissingMerchant() {
         assertEquals(
             ScreenshotParseResult.Rejected(ScreenshotRejectReason.NO_OCR_TEXT),
