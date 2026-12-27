@@ -492,6 +492,7 @@ class ScreenshotBillParser(
         for (i in scanStart until lines.size) {
             if (i in metadataValueIndices) continue
             val candidate = lines[i]
+            if (isInlineMetadataRow(candidate)) continue
             if (isValidMerchant(candidate)) {
                 return cleanMerchantValue(candidate)
             }
@@ -511,10 +512,14 @@ class ScreenshotBillParser(
             if (i in metadataValueIndices) continue
             val candidate = lines[i]
             if (isNavHeaderLine(candidate)) break
+            if (isInlineMetadataRow(candidate)) continue
             if (isValidMerchant(candidate)) return candidate
         }
         return null
     }
+
+    private fun isInlineMetadataRow(text: String): Boolean =
+        ALL_METADATA_LABELS.any { startsWithLabelBoundary(text, it) }
 
     private fun extractAccount(lines: List<String>): String? {
         extractLabeledValue(lines, ACCOUNT_LABEL_PREFIXES, ::isValidAccountValue)?.let {

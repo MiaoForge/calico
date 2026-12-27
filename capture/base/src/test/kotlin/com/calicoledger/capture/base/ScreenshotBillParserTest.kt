@@ -453,6 +453,20 @@ class ScreenshotBillParserTest {
         val metadataTxn = (metadataCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
         assertEquals("盒马鲜生", metadataTxn.merchant)
         assertEquals(TransactionCategory.DAILY, metadataTxn.category)
+
+        val inlineProductBeforeAmount = parser.parseOcrLines(
+            listOf("支付宝", "商品说明：盒马鲜生", "付款方式：信用购", "实付", "68.90元"),
+            baseTime,
+        )
+        assertNotNull(inlineProductBeforeAmount)
+        assertTrue(
+            "Expected 商户：盒马鲜生 in ${inlineProductBeforeAmount?.rawText}",
+            inlineProductBeforeAmount?.rawText?.contains("商户：盒马鲜生") == true,
+        )
+        val inlineCaptured = pipeline.process(inlineProductBeforeAmount!!) as CapturePipelineResult.Captured
+        val inlineTxn = (inlineCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("盒马鲜生", inlineTxn.merchant)
+        assertEquals(TransactionCategory.DAILY, inlineTxn.category)
     }
 
     @Test
