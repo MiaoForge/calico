@@ -3,15 +3,19 @@ package com.calicoledger.app.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import com.calicoledger.app.MainActivity
 import com.calicoledger.app.alert.BackgroundCaptureAlertRoute
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
 import com.calicoledger.app.alert.CaptureAlertRouter
 import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.app.capture.MlKitScreenshotOcrEngine
+import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.capture.base.CaptureChannelType
 import com.calicoledger.capture.base.CaptureDiagRecorder
 import com.calicoledger.capture.base.CaptureEventBus
+import com.calicoledger.capture.base.ScreenSnapshotCapturer
+import com.calicoledger.capture.base.ScreenSnapshotResult
 import com.calicoledger.core.ai.LedgerAiParser
 import com.calicoledger.core.database.entity.CaptureLogEntity
 import com.calicoledger.core.database.entity.CaptureLogStatus
@@ -63,6 +67,27 @@ data class ScreenshotImportSummary(
     val ignoredCount: Int,
 )
 
+sealed interface ScreenEnrichOutcome {
+    data class Enriched(val preview: PendingCapturePreview) : ScreenEnrichOutcome
+    data class CapturedNew(val preview: PendingCapturePreview) : ScreenEnrichOutcome
+    data class NoBillDetected(val messageZh: String) : ScreenEnrichOutcome
+    data class Unavailable(val messageZh: String) : ScreenEnrichOutcome
+}
+
+object ScreenEnrichRouter {
+    const val NO_BILL_MESSAGE = "当前页未识别到金额与商户，请打开支付凭证或账单详情页再试"
+    const val SERVICE_NOT_READY_MESSAGE = "请先在设置中开启三花账本无障碍服务"
+    const val UNSUPPORTED_OS_MESSAGE = "当前系统版本不支持无痕截屏，请使用截图导入"
+    const val CAPTURE_FAILED_MESSAGE = "当前页面受系统保护或暂不可截屏，可点击商户手动填写"
+    const val UNSUPPORTED_FLAVOR_MESSAGE = "当前版本不支持快捷截屏识账"
+
+    fun resolveOutcomeFromPreview(preview: PendingCapturePreview?): ScreenEnrichOutcome = when {
+        preview == null -> ScreenEnrichOutcome.NoBillDetected(NO_BILL_MESSAGE)
+        preview.isMerged -> ScreenEnrichOutcome.Enriched(preview)
+        else -> ScreenEnrichOutcome.CapturedNew(preview)
+    }
+}
+
 @Singleton
 class CaptureIngestionManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -77,6 +102,8 @@ class CaptureIngestionManager @Inject constructor(
     private val alertNotificationManager: CaptureAlertNotificationManager,
     private val floatingConfirmPresenter: FloatingConfirmPresenter,
     private val screenshotOcrEngine: MlKitScreenshotOcrEngine,
+    private val screenSnapshotCapturer: ScreenSnapshotCapturer,
+    private val toastManager: CalicoToastManager,
     private val diagRecorder: CaptureDiagRecorder,
 ) {
     private var collectorJob: Job? = null
@@ -184,10 +211,66 @@ class CaptureIngestionManager @Inject constructor(
         return capturedCount
     }
 
+    suspend fun captureScreenAndIngest(
+        targetTransactionId: String? = null,
+        showAlertOnCapture: Boolean = true,
+    ): ScreenEnrichOutcome {
+        if (!screenSnapshotCapturer.isSupported) {
+            return ScreenEnrichOutcome.Unavailable(ScreenEnrichRouter.UNSUPPORTED_FLAVOR_MESSAGE)
+        }
+        if (!screenSnapshotCapturer.isReady()) {
+            return ScreenEnrichOutcome.Unavailable(ScreenEnrichRouter.SERVICE_NOT_READY_MESSAGE)
+        }
+        return when (val shot = screenSnapshotCapturer.captureScreen()) {
+            ScreenSnapshotResult.ServiceNotReady ->
+                ScreenEnrichOutcome.Unavailable(ScreenEnrichRouter.SERVICE_NOT_READY_MESSAGE)
+
+            ScreenSnapshotResult.UnsupportedOs ->
+                ScreenEnrichOutcome.Unavailable(ScreenEnrichRouter.UNSUPPORTED_OS_MESSAGE)
+
+            is ScreenSnapshotResult.Failed ->
+                ScreenEnrichOutcome.Unavailable(ScreenEnrichRouter.CAPTURE_FAILED_MESSAGE)
+
+            is ScreenSnapshotResult.Success -> {
+                val ocrOutcome = try {
+                    screenshotOcrEngine.extractBillEvent(shot.bitmap)
+                } finally {
+                    if (!shot.bitmap.isRecycled) {
+                        shot.bitmap.recycle()
+                    }
+                }
+                val event = ocrOutcome.event
+                    ?: return ScreenEnrichOutcome.NoBillDetected(ScreenEnrichRouter.NO_BILL_MESSAGE)
+                val preview = processEvent(
+                    event = event,
+                    respectChannelToggle = false,
+                    suppressBackgroundAlert = !showAlertOnCapture,
+                    forcedCandidateId = targetTransactionId,
+                )
+                val outcome = ScreenEnrichRouter.resolveOutcomeFromPreview(preview)
+                if (showAlertOnCapture && appForegroundTracker.isForeground) {
+                    when (outcome) {
+                        is ScreenEnrichOutcome.Enriched ->
+                            toastManager.showSuccess("已补全商户：${outcome.preview.transaction.merchant}")
+                        is ScreenEnrichOutcome.CapturedNew ->
+                            toastManager.showSuccess("已识别新账单：${outcome.preview.transaction.merchant}")
+                        is ScreenEnrichOutcome.NoBillDetected ->
+                            toastManager.showWarning(outcome.messageZh)
+                        is ScreenEnrichOutcome.Unavailable ->
+                            toastManager.showWarning(outcome.messageZh)
+                    }
+                }
+                outcome
+            }
+        }
+    }
+
     suspend fun ingestSharedImages(uris: List<Uri>): ScreenshotImportSummary {
         var capturedCount = 0
         var mergedCount = 0
         var ignoredCount = 0
+        var lastMergedMerchant: String? = null
+        var lastCapturedMerchant: String? = null
         for (uri in uris) {
             val outcome = screenshotOcrEngine.extractBillEvent(uri)
             val event = outcome.event
@@ -200,8 +283,10 @@ class CaptureIngestionManager @Inject constructor(
                 ignoredCount++
             } else if (preview.isMerged) {
                 mergedCount++
+                lastMergedMerchant = preview.transaction.merchant
             } else {
                 capturedCount++
+                lastCapturedMerchant = preview.transaction.merchant
             }
         }
         val summary = ScreenshotImportSummary(
@@ -210,12 +295,21 @@ class CaptureIngestionManager @Inject constructor(
             mergedCount = mergedCount,
             ignoredCount = ignoredCount,
         )
-        _importNotice.value = when {
-            capturedCount + mergedCount == 0 -> "未在截图中识别到有效支付账单"
-            mergedCount > 0 && capturedCount > 0 -> "已识别 $capturedCount 笔新账单，并补全合并 $mergedCount 笔"
-            mergedCount > 0 -> "已自动补全合并 $mergedCount 笔已有账单的商户与详情"
-            else -> "已从截图中识别到 $capturedCount 笔待确认账单"
+        val message = when {
+            capturedCount + mergedCount == 0 ->
+                "未识别到金额与商户，请在支付凭证或账单详情页截图"
+            mergedCount == 1 && capturedCount == 0 && !lastMergedMerchant.isNullOrBlank() ->
+                "已补全商户：$lastMergedMerchant"
+            capturedCount == 1 && mergedCount == 0 && !lastCapturedMerchant.isNullOrBlank() ->
+                "已识别新账单：$lastCapturedMerchant"
+            mergedCount > 0 && capturedCount > 0 ->
+                "已识别 $capturedCount 笔新账单，并补全合并 $mergedCount 笔"
+            mergedCount > 0 ->
+                "已自动补全合并 $mergedCount 笔已有账单的商户与详情"
+            else ->
+                "已识别 $capturedCount 笔新账单"
         }
+        _importNotice.value = message
         return summary
     }
 
@@ -296,6 +390,8 @@ class CaptureIngestionManager @Inject constructor(
     private suspend fun processEvent(
         event: RawCaptureEvent,
         respectChannelToggle: Boolean,
+        suppressBackgroundAlert: Boolean = false,
+        forcedCandidateId: String? = null,
     ): PendingCapturePreview? {
         val prefs = preferencesRepository.current()
         if (respectChannelToggle && !isChannelEnabledFor(event.source, prefs.enabledChannels)) {
@@ -306,9 +402,18 @@ class CaptureIngestionManager @Inject constructor(
         val startMs = System.currentTimeMillis()
         val rates = ledgerRepository.getCurrencyRates()
         val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
-        val recentCandidates = ledgerRepository.getRecentTransactions(
+        val baseRecentCandidates = ledgerRepository.getRecentTransactions(
             minTimestampEpochMs = event.timestampEpochMs - RECENT_LOOKUP_WINDOW_MS,
         )
+        val recentCandidates = if (
+            forcedCandidateId != null &&
+            baseRecentCandidates.none { it.id == forcedCandidateId }
+        ) {
+            val targetTxn = ledgerRepository.getTransactionById(forcedCandidateId)
+            if (targetTxn != null) listOf(targetTxn) + baseRecentCandidates else baseRecentCandidates
+        } else {
+            baseRecentCandidates
+        }
 
         val pipeline = CapturePipeline(
             primaryCurrency = prefs.primaryCurrency,
@@ -381,7 +486,9 @@ class CaptureIngestionManager @Inject constructor(
                     isMerged = isMerged,
                 )
                 _latestPendingPreview.value = preview
-                dispatchBackgroundAlertIfNeeded(preview, prefs)
+                if (!suppressBackgroundAlert) {
+                    dispatchBackgroundAlertIfNeeded(preview, prefs)
+                }
                 preview
             }
         }
@@ -404,6 +511,9 @@ class CaptureIngestionManager @Inject constructor(
             BackgroundCaptureAlertRoute.NONE -> Unit
 
             BackgroundCaptureAlertRoute.FLOATING_OVERLAY -> {
+                val canSilentScreenshot = screenSnapshotCapturer.isSupported &&
+                    screenSnapshotCapturer.isReady() &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
                 shown = floatingConfirmPresenter.show(
                     preview = preview,
                     onConfirm = { txnId, category ->
@@ -418,6 +528,16 @@ class CaptureIngestionManager @Inject constructor(
                     onTimeoutWithoutAction = { timedOutPreview ->
                         if (prefs.captureBannerAlertEnabled) {
                             alertNotificationManager.showPendingCapture(timedOutPreview)
+                        }
+                    },
+                    canSilentScreenshot = canSilentScreenshot,
+                    onTriggerScreenEnrich = { txnId, onResult ->
+                        actionScope.launch {
+                            val outcome = captureScreenAndIngest(
+                                targetTransactionId = txnId,
+                                showAlertOnCapture = false,
+                            )
+                            onResult(outcome)
                         }
                     },
                 )

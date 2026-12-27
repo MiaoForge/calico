@@ -188,6 +188,8 @@ abstract class VerifyStoreCompliantManifestTask : DefaultTask() {
             "READ_MEDIA_IMAGES",
             "READ_EXTERNAL_STORAGE",
             "REQUEST_INSTALL_PACKAGES",
+            "CalicoCaptureTileService",
+            "BIND_QUICK_SETTINGS_TILE",
             "com.calicoledger.capture.privileged",
         )
         val violations = forbiddenTokens.filter { content.contains(it) }

@@ -4,9 +4,11 @@ import com.calicoledger.app.alert.FloatingConfirmPresenter
 import com.calicoledger.app.alert.NoOpFloatingConfirmPresenter
 import com.calicoledger.app.capture.AutoScreenshotWatcher
 import com.calicoledger.app.capture.NoOpAutoScreenshotWatcher
+import com.calicoledger.app.capture.NoOpScreenSnapshotCapturer
 import com.calicoledger.app.update.AppUpdateManager
 import com.calicoledger.app.update.StoreCompliantUpdateManager
 import com.calicoledger.capture.base.CaptureCapabilitiesProvider
+import com.calicoledger.capture.base.ScreenSnapshotCapturer
 import com.calicoledger.capture.base.StoreCompliantCapabilitiesProvider
 import dagger.Binds
 import dagger.Module
@@ -41,4 +43,10 @@ abstract class FlavorCaptureModule {
     abstract fun bindAppUpdateManager(
         impl: StoreCompliantUpdateManager,
     ): AppUpdateManager
+
+    @Binds
+    @Singleton
+    abstract fun bindScreenSnapshotCapturer(
+        impl: NoOpScreenSnapshotCapturer,
+    ): ScreenSnapshotCapturer
 }

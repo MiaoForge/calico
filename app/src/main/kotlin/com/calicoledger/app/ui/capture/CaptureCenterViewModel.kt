@@ -90,7 +90,7 @@ class CaptureCenterViewModel @Inject constructor(
         viewModelScope.launch {
             ingestionManager.importNotice.collect { notice ->
                 if (!notice.isNullOrBlank()) {
-                    if (notice.contains("未在截图中识别")) {
+                    if (notice.contains("未识别到")) {
                         toastManager.showWarning(notice)
                     } else {
                         toastManager.showSuccess(notice)

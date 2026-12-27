@@ -1,6 +1,7 @@
 package com.calicoledger.app.capture
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import com.calicoledger.capture.base.CaptureDiagRecorder
 import com.calicoledger.capture.base.ScreenshotBillParser
@@ -40,28 +41,49 @@ class MlKitScreenshotOcrEngine @Inject constructor(
     ): ScreenshotOcrOutcome = withContext(Dispatchers.IO) {
         try {
             val image = InputImage.fromFilePath(context, uri)
-            val resultText: Text = suspendCancellableCoroutine { continuation ->
-                recognizer.process(image)
-                    .addOnSuccessListener { visionText ->
-                        if (continuation.isActive) {
-                            continuation.resume(visionText)
-                        }
-                    }
-                    .addOnFailureListener { error ->
-                        if (continuation.isActive) {
-                            continuation.resumeWithException(error)
-                        }
-                    }
-            }
-            val lines = orderLinesVisually(resultText.textBlocks.flatMap { block -> block.lines })
-            val event = screenshotBillParser.parseOcrLines(lines, timestampEpochMs)
-            // Privacy-safe metadata only; never log OCR text, merchants, or amounts.
-            diagRecorder.record("ocr screenshot lines=${lines.size} matched=${event != null}")
-            ScreenshotOcrOutcome(event = event, lineCount = lines.size)
+            processImage(image = image, sourceTag = "screenshot", timestampEpochMs = timestampEpochMs)
         } catch (t: Throwable) {
             diagRecorder.record("ocr screenshot lines=0 matched=false error=true")
             ScreenshotOcrOutcome(event = null, lineCount = 0, error = t.message)
         }
+    }
+
+    suspend fun extractBillEvent(
+        bitmap: Bitmap,
+        timestampEpochMs: Long = System.currentTimeMillis(),
+    ): ScreenshotOcrOutcome = withContext(Dispatchers.IO) {
+        try {
+            val image = InputImage.fromBitmap(bitmap, 0)
+            processImage(image = image, sourceTag = "screen", timestampEpochMs = timestampEpochMs)
+        } catch (t: Throwable) {
+            diagRecorder.record("ocr screen lines=0 matched=false error=true")
+            ScreenshotOcrOutcome(event = null, lineCount = 0, error = t.message)
+        }
+    }
+
+    private suspend fun processImage(
+        image: InputImage,
+        sourceTag: String,
+        timestampEpochMs: Long,
+    ): ScreenshotOcrOutcome {
+        val resultText: Text = suspendCancellableCoroutine { continuation ->
+            recognizer.process(image)
+                .addOnSuccessListener { visionText ->
+                    if (continuation.isActive) {
+                        continuation.resume(visionText)
+                    }
+                }
+                .addOnFailureListener { error ->
+                    if (continuation.isActive) {
+                        continuation.resumeWithException(error)
+                    }
+                }
+        }
+        val lines = orderLinesVisually(resultText.textBlocks.flatMap { block -> block.lines })
+        val event = screenshotBillParser.parseOcrLines(lines, timestampEpochMs)
+        // Privacy-safe metadata only; never log OCR text, merchants, or amounts.
+        diagRecorder.record("ocr $sourceTag lines=${lines.size} matched=${event != null}")
+        return ScreenshotOcrOutcome(event = event, lineCount = lines.size)
     }
 
     /**
