@@ -12,6 +12,7 @@ QUERY = """
 query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
+      headRefOid state baseRefName
       comments(first: 100, after: $endCursor) {
         nodes {
           author { ... on Bot { databaseId } }
@@ -71,6 +72,105 @@ def api(*args):
     return json.loads(subprocess.check_output(["gh", "api", *args]))
 
 
+THREADS = """
+query($owner: String!, $repo: String!, $number: Int!, $endCursor: String) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100, after: $endCursor) {
+        nodes { id isResolved viewerCanResolve }
+        pageInfo { hasNextPage endCursor }
+      }
+    }
+  }
+}
+"""
+
+THREAD = """
+query($id: ID!) {
+  node(id: $id) {
+    ... on PullRequestReviewThread {
+      isResolved viewerCanResolve
+      pullRequest { headRefOid state baseRefName }
+      comments(first: 100) {
+        totalCount
+        nodes {
+          author { ... on Bot { databaseId } }
+          editor { ... on Bot { databaseId } }
+          lastEditedAt body originalCommit { oid }
+        }
+      }
+    }
+  }
+}
+"""
+
+RESOLVE = """
+mutation($id: ID!) {
+  resolveReviewThread(input: {threadId: $id}) { thread { isResolved } }
+}
+"""
+
+
+def eligible(thread, sha):
+    if thread["isResolved"] or not thread["viewerCanResolve"]:
+        return False
+    comments = thread["comments"]["nodes"]
+    # Skip partial histories, including a human reply beyond the first page.
+    if not comments or len(comments) != thread["comments"]["totalCount"]:
+        return False
+    for comment in comments:
+        if (comment["author"] or {}).get("databaseId") != BOT_ID:
+            return False
+        if comment["lastEditedAt"] and (comment["editor"] or {}).get("databaseId") != BOT_ID:
+            return False
+    root = comments[0]
+    original = (root["originalCommit"] or {}).get("oid")
+    return bool(original and original != sha and "<!-- codex-code-review-finding:v1 -->" in root["body"])
+
+
+def current(pr, sha):
+    return pr["state"] == "OPEN" and pr["baseRefName"] == "main" and pr["headRefOid"] == sha
+
+
+def pages(query, repo, number):
+    owner, name = repo.split("/")
+    result = api("graphql", "--paginate", "--slurp", "-f", f"query={query}",
+                 "-f", f"owner={owner}", "-f", f"repo={name}", "-F", f"number={number}")
+    return [page["data"]["repository"]["pullRequest"] for page in result]
+
+
+def review_status(repo, number, sha):
+    snapshots = pages(QUERY, repo, number)
+    if not all(current(pr, sha) for pr in snapshots):
+        return "pending", "Pull request changed during review"
+    return evaluate([c for pr in snapshots for c in pr["comments"]["nodes"]], sha)
+
+
+def reconcile(repo, number, sha):
+    status = review_status(repo, number, sha)
+    if status[0] != "success":
+        return status
+    for page in pages(THREADS, repo, number):
+        for item in page["reviewThreads"]["nodes"]:
+            if item["isResolved"] or not item["viewerCanResolve"]:
+                continue
+            # Re-read replies and the head immediately before each mutation.
+            args = ("-f", "id=" + item["id"])
+            thread = api("graphql", "-f", "query=" + THREAD, *args)["data"]["node"]
+            if not current(thread["pullRequest"], sha):
+                return "pending", "Pull request changed during review"
+            if not eligible(thread, sha):
+                continue
+            result = api("graphql", "-f", "query=" + RESOLVE, *args)
+            if not result["data"]["resolveReviewThread"]["thread"]["isResolved"]:
+                return "failure", "Could not resolve Codex review thread"
+            print("Resolved prior Codex finding", item["id"])
+            status = review_status(repo, number, sha)
+            if status[0] != "success":
+                return status
+    return status
+
+
 def main(number):
     repo = os.environ["GITHUB_REPOSITORY"]
     pr = api(f"repos/{repo}/pulls/{number}")
@@ -84,12 +184,7 @@ def main(number):
             "-f", f"state={status}", "-f", f"description={description}")
 
     publish("pending", "Checking Codex review summary")
-    owner, name = repo.split("/")
-    pages = api("graphql", "--paginate", "--slurp", "-f", f"query={QUERY}",
-                "-f", f"owner={owner}", "-f", f"repo={name}", "-F", f"number={number}")
-    comments = [c for page in pages for c in
-                page["data"]["repository"]["pullRequest"]["comments"]["nodes"]]
-    publish(*evaluate(comments, sha))
+    publish(*reconcile(repo, number, sha))
 
 
 if __name__ == "__main__":
