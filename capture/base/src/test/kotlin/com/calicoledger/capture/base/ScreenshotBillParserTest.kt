@@ -417,6 +417,45 @@ class ScreenshotBillParserTest {
     }
 
     @Test
+    fun filtersSeparateBalanceRowsAndSkipsMetadataValuesInHeaderMerchantSearch() = runTest {
+        val pipeline = CapturePipeline(
+            primaryCurrency = CurrencyCode.CNY,
+            currencyConverter = CurrencyConverter(emptyList()),
+        )
+
+        val balanceReceipt = parser.parseOcrLines(
+            listOf("账单详情", "星巴克", "-28.50", "交易成功", "账户余额", "100.00元"),
+            baseTime,
+        )
+        assertNotNull(balanceReceipt)
+        val balanceCaptured = pipeline.process(balanceReceipt!!) as CapturePipelineResult.Captured
+        val balanceTxn = (balanceCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals(2850L, balanceTxn.originalAmountMinor)
+        assertEquals("星巴克", balanceTxn.merchant)
+
+        val walletProductPaymentReceipt = parser.parseOcrLines(
+            listOf("账单详情", "星巴克", "付款方式", "余额宝", "¥28.50"),
+            baseTime,
+        )
+        assertNotNull(walletProductPaymentReceipt)
+        assertTrue(walletProductPaymentReceipt?.rawText?.contains("¥28.50") == true)
+
+        val metadataBeforeAmount = parser.parseOcrLines(
+            listOf("支付宝", "商品说明", "盒马鲜生", "付款方式", "信用购", "实付", "68.90元"),
+            baseTime,
+        )
+        assertNotNull(metadataBeforeAmount)
+        assertTrue(
+            "Expected 商户：盒马鲜生 in ${metadataBeforeAmount?.rawText}",
+            metadataBeforeAmount?.rawText?.contains("商户：盒马鲜生") == true,
+        )
+        val metadataCaptured = pipeline.process(metadataBeforeAmount!!) as CapturePipelineResult.Captured
+        val metadataTxn = (metadataCaptured.deduplicationResult as DeduplicationResult.Unique).transaction
+        assertEquals("盒马鲜生", metadataTxn.merchant)
+        assertEquals(TransactionCategory.DAILY, metadataTxn.category)
+    }
+
+    @Test
     fun reportsSpecificRejectionReasonsForEmptyChatUnsupportedMissingAmountAndMissingMerchant() {
         assertEquals(
             ScreenshotParseResult.Rejected(ScreenshotRejectReason.NO_OCR_TEXT),

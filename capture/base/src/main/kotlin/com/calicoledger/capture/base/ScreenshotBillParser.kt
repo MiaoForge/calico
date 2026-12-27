@@ -308,8 +308,7 @@ class ScreenshotBillParser(
         // 2. Skip secondary price/balance/rate lines and pick first currency-annotated amount.
         for (i in lines.indices) {
             val line = lines[i]
-            val prev = lines.getOrNull(i - 1).orEmpty()
-            if (isSecondaryPriceLabel(line) || isSecondaryPriceLabel(prev)) continue
+            if (isSecondaryPriceContext(lines, i) || isSecondaryPriceContext(lines, i - 1)) continue
             if (EXCHANGE_RATE_FORMULA_REGEX.containsMatchIn(line)) continue
             extractCurrencyAnnotatedAmount(line, lineIndex = i)?.let { return it }
         }
@@ -317,16 +316,14 @@ class ScreenshotBillParser(
         // 3. Signed decimal or signed integer amount (Alipay hero amounts like "-28.50", "-50", "+200.00").
         for (i in lines.indices) {
             val line = lines[i]
-            val prev = lines.getOrNull(i - 1).orEmpty()
-            if (isSecondaryPriceLabel(line) || isSecondaryPriceLabel(prev)) continue
+            if (isSecondaryPriceContext(lines, i) || isSecondaryPriceContext(lines, i - 1)) continue
             extractSignedBareAmount(line, lineIndex = i)?.let { return it }
         }
 
         // 4. Fallback: bare unsigned decimal amount on non-secondary lines.
         for (i in lines.indices) {
             val line = lines[i]
-            val prev = lines.getOrNull(i - 1).orEmpty()
-            if (isSecondaryPriceLabel(line) || isSecondaryPriceLabel(prev)) continue
+            if (isSecondaryPriceContext(lines, i) || isSecondaryPriceContext(lines, i - 1)) continue
             val trimmed = line.trim()
             if (BARE_UNSIGNED_DECIMAL_REGEX.matches(trimmed) && isPositiveNumber(trimmed)) {
                 return ExtractedPrimaryAmount(
@@ -411,8 +408,23 @@ class ScreenshotBillParser(
 
     private fun isSecondaryPriceLabel(text: String): Boolean {
         val trimmed = text.trimEnd(':', '：', '>', '›', '〉', '»', ' ').trim()
-        if (trimmed in WALLET_ACCOUNT_NAMES) return false
         return SECONDARY_AMOUNT_KEYWORDS.any { trimmed.contains(it, ignoreCase = true) }
+    }
+
+    private fun isSecondaryPriceContext(lines: List<String>, index: Int): Boolean {
+        if (index !in lines.indices) return false
+        val trimmed = lines[index].trimEnd(':', '：', '>', '›', '〉', '»', ' ').trim()
+        // Exempt wallet product names only when they appear as the value of a payment-account label.
+        if (trimmed in PAYMENT_WALLET_ACCOUNT_NAMES && isAccountLabelLine(lines.getOrNull(index - 1))) {
+            return false
+        }
+        return isSecondaryPriceLabel(lines[index])
+    }
+
+    private fun isAccountLabelLine(line: String?): Boolean {
+        if (line == null) return false
+        val normalized = line.trimEnd(':', '：', '>', '›', '〉', '»', ' ').trim()
+        return ACCOUNT_LABEL_PREFIXES.any { normalized.equals(it, ignoreCase = true) }
     }
 
     private fun extractMerchant(
@@ -430,6 +442,7 @@ class ScreenshotBillParser(
         extractHeaderMerchantBeforeAmount(
             lines = lines,
             primaryAmountLineIndex = primaryAmountLineIndex,
+            metadataValueIndices = metadataValueIndices,
             navHeaderIndex = navHeaderIndex,
         )?.let { return cleanMerchantValue(it) }
 
@@ -458,11 +471,13 @@ class ScreenshotBillParser(
     private fun extractHeaderMerchantBeforeAmount(
         lines: List<String>,
         primaryAmountLineIndex: Int,
+        metadataValueIndices: Set<Int>,
         navHeaderIndex: Int,
     ): String? {
         val lowerBound = maxOf(0, primaryAmountLineIndex - MAX_HEADER_LOOKBACK_LINES)
         for (i in (primaryAmountLineIndex - 1) downTo lowerBound) {
             if (i <= navHeaderIndex) break
+            if (i in metadataValueIndices) continue
             val candidate = lines[i]
             if (isNavHeaderLine(candidate)) break
             if (isValidMerchant(candidate)) return candidate
@@ -928,13 +943,9 @@ class ScreenshotBillParser(
 
         private val SORTED_AMOUNT_LABEL_PREFIXES = AMOUNT_LABEL_PREFIXES.sortedByDescending { it.length }
 
-        private val WALLET_ACCOUNT_NAMES = setOf(
+        private val PAYMENT_WALLET_ACCOUNT_NAMES = setOf(
             "余额宝",
             "餘額寶",
-            "账户余额",
-            "支付宝余额",
-            "余额",
-            "餘額",
         )
 
         private val SECONDARY_AMOUNT_KEYWORDS = listOf(
