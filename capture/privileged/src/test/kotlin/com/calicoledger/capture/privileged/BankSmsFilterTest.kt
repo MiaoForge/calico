@@ -64,4 +64,13 @@ class BankSmsFilterTest {
         assertNull(filter.filter("10086", "您的好友说消费了50元", baseTime))
         assertNull(filter.filter("95555", "【招商银行】您当前余额12,345.67元。", baseTime))
     }
+
+    @Test
+    fun filtersDuplicateBankSmsBroadcastWithin30Seconds() {
+        val smsBody = "【招商银行】您尾号8842信用卡12月26日消费42.50元，余额12,345.67元。"
+        assertNotNull(filter.filter("95555", smsBody, baseTime))
+        assertNull(filter.filter("95555", smsBody, baseTime + 10_000L))
+        assertNull(filter.filter("95555", smsBody, baseTime + 30_000L))
+        assertNotNull(filter.filter("95555", smsBody, baseTime + 30_001L))
+    }
 }

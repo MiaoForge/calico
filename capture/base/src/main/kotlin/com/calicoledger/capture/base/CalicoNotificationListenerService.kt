@@ -48,6 +48,7 @@ class CalicoNotificationListenerService : NotificationListenerService() {
             isOngoing = statusBarNotification.isOngoing,
             isGroupSummary = isGroupSummary,
             hasTextLines = hasLines,
+            notificationKey = statusBarNotification.key,
         )
 
         val entryPoint = lookupEntryPoint()

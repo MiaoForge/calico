@@ -268,6 +268,7 @@ class LedgerViewModel @Inject constructor(
                 )
             }
             ledgerRepository.confirmTransaction(transactionId)
+            ingestionManager.markConfirmed(transactionId)
             val ruleMerchant = cleanMerchant
                 ?: uiState.value.pendingTransactions.firstOrNull { it.id == transactionId }?.merchant
             if (!ruleMerchant.isNullOrBlank()) {
@@ -292,6 +293,7 @@ class LedgerViewModel @Inject constructor(
                     timestampEpochMs = System.currentTimeMillis(),
                 ),
             )
+            ingestionManager.recordDismissed(transaction)
             ingestionManager.cancelAlerts(transaction.id)
             closePendingSheet()
             toastManager.showInfo("已放过该笔待确认账单")

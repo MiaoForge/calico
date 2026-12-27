@@ -14,6 +14,8 @@ data class NotificationFilterDiagnostic(
 class PaymentNotificationFilter(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
+    private val recentFingerprints = LinkedHashMap<String, Long>(MAX_FINGERPRINTS + 1, 0.75f, false)
+
     fun filter(
         packageName: String?,
         title: String?,
@@ -21,6 +23,7 @@ class PaymentNotificationFilter(
         timestampEpochMs: Long,
         isOngoing: Boolean = false,
         isGroupSummary: Boolean = false,
+        notificationKey: String? = null,
     ): RawCaptureEvent? = filterWithDiagnostics(
         packageName = packageName,
         title = title,
@@ -28,6 +31,7 @@ class PaymentNotificationFilter(
         timestampEpochMs = timestampEpochMs,
         isOngoing = isOngoing,
         isGroupSummary = isGroupSummary,
+        notificationKey = notificationKey,
     ).event
 
     fun filterWithDiagnostics(
@@ -38,6 +42,7 @@ class PaymentNotificationFilter(
         isOngoing: Boolean = false,
         isGroupSummary: Boolean = false,
         hasTextLines: Boolean = false,
+        notificationKey: String? = null,
     ): NotificationFilterDiagnostic {
         val pkg = packageName?.trim().takeUnless { it.isNullOrEmpty() }
             ?: return NotificationFilterDiagnostic(null, "EMPTY_PKG", false, false)
@@ -91,6 +96,15 @@ class PaymentNotificationFilter(
             cleanBody.ifEmpty { cleanTitle }
         }
 
+        if (isDuplicateAndRecord(pkg, notificationKey, cleanTitle, cleanBody, timestampEpochMs)) {
+            return NotificationFilterDiagnostic(
+                event = null,
+                reason = "DUPLICATE_NOTIFICATION",
+                hasTransactionVerb = true,
+                hasAmountMarker = true,
+            )
+        }
+
         return NotificationFilterDiagnostic(
             event = RawCaptureEvent(
                 id = "notif-${idGenerator()}",
@@ -104,6 +118,42 @@ class PaymentNotificationFilter(
             hasTransactionVerb = true,
             hasAmountMarker = true,
         )
+    }
+
+    @Synchronized
+    private fun isDuplicateAndRecord(
+        pkg: String,
+        notificationKey: String?,
+        cleanTitle: String,
+        cleanBody: String,
+        timestampEpochMs: Long,
+    ): Boolean {
+        val contentKey = "c|$pkg|$cleanTitle|$cleanBody"
+        val lastContentTime = recentFingerprints[contentKey]
+        if (lastContentTime != null && timestampEpochMs - lastContentTime in 0L..CONTENT_DEDUPE_WINDOW_MS) {
+            return true
+        }
+
+        val cleanNotifKey = notificationKey?.trim()?.takeIf { it.isNotEmpty() }
+        val keyFp = cleanNotifKey?.let { "k|$pkg|$it|$cleanTitle|$cleanBody" }
+        if (keyFp != null) {
+            val lastKeyTime = recentFingerprints[keyFp]
+            if (lastKeyTime != null && timestampEpochMs - lastKeyTime in 0L..KEY_DEDUPE_WINDOW_MS) {
+                return true
+            }
+        }
+
+        recentFingerprints.remove(contentKey)
+        recentFingerprints[contentKey] = timestampEpochMs
+        if (keyFp != null) {
+            recentFingerprints.remove(keyFp)
+            recentFingerprints[keyFp] = timestampEpochMs
+        }
+        while (recentFingerprints.size > MAX_FINGERPRINTS) {
+            val oldest = recentFingerprints.entries.iterator().next().key
+            recentFingerprints.remove(oldest)
+        }
+        return false
     }
 
     /**
@@ -141,6 +191,9 @@ class PaymentNotificationFilter(
     companion object {
         const val WECHAT_PACKAGE = "com.tencent.mm"
         const val ALIPAY_PACKAGE = "com.eg.android.AlipayGphone"
+        const val CONTENT_DEDUPE_WINDOW_MS: Long = 30_000L
+        const val KEY_DEDUPE_WINDOW_MS: Long = 120_000L
+        private const val MAX_FINGERPRINTS = 40
 
         val PACKAGE_SOURCE_MAP: Map<String, CaptureSource> = mapOf(
             WECHAT_PACKAGE to CaptureSource.WECHAT_NOTIFICATION,

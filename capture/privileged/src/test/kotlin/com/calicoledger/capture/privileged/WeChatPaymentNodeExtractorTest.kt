@@ -167,4 +167,21 @@ class WeChatPaymentNodeExtractorTest {
         assertEquals("NO_AMOUNT_FOUND", extractor.extractWithDiagnostics("com.tencent.mm", listOf("支付成功", "完成"), baseTime).reason)
         assertEquals("NO_PAYMENT_MARKER", extractor.extractWithDiagnostics("com.tencent.mm", listOf("星巴克", "¥42.50"), baseTime).reason)
     }
+
+    @Test
+    fun debouncesAlternatingPaymentPageJitter() {
+        val pageA = listOf("支付成功", "星巴克咖啡", "¥42.50", "完成")
+        val pageB = listOf("支付成功", "盒马鲜生", "¥68.90", "完成")
+
+        assertNotNull(extractor.extract("com.tencent.mm", pageA, baseTime))
+        assertNotNull(extractor.extract("com.tencent.mm", pageB, baseTime + 500L))
+
+        // Jitter back to A within debounce window must still be debounced.
+        val jitterA = extractor.extractWithDiagnostics("com.tencent.mm", pageA, baseTime + 1_200L)
+        assertNull(jitterA.event)
+        assertEquals("DEBOUNCED", jitterA.reason)
+
+        // After A's window expires, emits again.
+        assertNotNull(extractor.extract("com.tencent.mm", pageA, baseTime + 3_001L))
+    }
 }

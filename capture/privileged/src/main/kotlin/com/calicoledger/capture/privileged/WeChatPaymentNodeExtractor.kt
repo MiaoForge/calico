@@ -20,8 +20,7 @@ class WeChatPaymentNodeExtractor(
     private val debounceWindowMs: Long = DEFAULT_DEBOUNCE_WINDOW_MS,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
-    private var lastSignature: String? = null
-    private var lastEmitTimestampMs: Long = Long.MIN_VALUE
+    private val recentSignatures = LinkedHashMap<String, Long>(MAX_RECENT_SIGNATURES + 1, 0.75f, false)
 
     fun extract(
         packageName: String?,
@@ -112,7 +111,7 @@ class WeChatPaymentNodeExtractor(
         val summary = draftForSummary.toCanonicalSummary()
         val signature = sha256Short("${source.name}|$normalizedAmount|${merchant.orEmpty()}")
 
-        if (signature == lastSignature && timestampEpochMs - lastEmitTimestampMs in 0L..debounceWindowMs) {
+        if (isDebouncedAndRecord(signature, timestampEpochMs)) {
             return NodeExtractionDiagnostic(
                 event = null,
                 reason = "DEBOUNCED",
@@ -122,8 +121,6 @@ class WeChatPaymentNodeExtractor(
                 hasCheckoutMarker = hasCheckoutMarker,
             )
         }
-        lastSignature = signature
-        lastEmitTimestampMs = timestampEpochMs
 
         val title = if (source == CaptureSource.ALIPAY_ACCESSIBILITY) "支付宝支付完成页" else "微信支付完成页"
         val idPrefix = if (source == CaptureSource.ALIPAY_ACCESSIBILITY) "ali-a11y" else "wx-a11y"
@@ -249,6 +246,21 @@ class WeChatPaymentNodeExtractor(
         return true
     }
 
+    @Synchronized
+    private fun isDebouncedAndRecord(signature: String, timestampEpochMs: Long): Boolean {
+        val lastEmit = recentSignatures[signature]
+        if (lastEmit != null && timestampEpochMs - lastEmit in 0L..debounceWindowMs) {
+            return true
+        }
+        recentSignatures.remove(signature)
+        recentSignatures[signature] = timestampEpochMs
+        while (recentSignatures.size > MAX_RECENT_SIGNATURES) {
+            val oldest = recentSignatures.entries.iterator().next().key
+            recentSignatures.remove(oldest)
+        }
+        return false
+    }
+
     private fun sha256Short(input: String): String {
         val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
         return digest.take(8).joinToString("") { "%02x".format(it) }
@@ -258,6 +270,7 @@ class WeChatPaymentNodeExtractor(
         const val WECHAT_PACKAGE: String = "com.tencent.mm"
         const val ALIPAY_PACKAGE: String = "com.eg.android.AlipayGphone"
         const val DEFAULT_DEBOUNCE_WINDOW_MS: Long = 3_000L
+        private const val MAX_RECENT_SIGNATURES = 20
 
         val PACKAGE_SOURCE_MAP: Map<String, CaptureSource> = mapOf(
             WECHAT_PACKAGE to CaptureSource.WECHAT_ACCESSIBILITY,

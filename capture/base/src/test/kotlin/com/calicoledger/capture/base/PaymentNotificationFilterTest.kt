@@ -166,4 +166,50 @@ class PaymentNotificationFilterTest {
         assertTrue(event.rawText.contains("¥19.90"))
         assertTrue(event.rawText.contains("招商银行信用卡"))
     }
+
+    @Test
+    fun deduplicatesRepeatedNotificationsWithinWindow() {
+        val first = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "微信支付",
+            body = "微信支付凭证：已向瑞幸咖啡付款¥19.90",
+            timestampEpochMs = baseTime,
+            notificationKey = "0|com.tencent.mm|100|tag|1",
+        )
+        assertEquals("CAPTURED", first.reason)
+        assertNotNull(first.event)
+
+        // Same content within 30s (even with different key) -> DUPLICATE_NOTIFICATION.
+        val dupContent = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "微信支付",
+            body = "微信支付凭证：已向瑞幸咖啡付款¥19.90",
+            timestampEpochMs = baseTime + 15_000L,
+            notificationKey = "0|com.tencent.mm|101|tag|2",
+        )
+        assertEquals("DUPLICATE_NOTIFICATION", dupContent.reason)
+        assertNull(dupContent.event)
+
+        // Same notification key + content within 120s -> DUPLICATE_NOTIFICATION.
+        val dupKey = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "微信支付",
+            body = "微信支付凭证：已向瑞幸咖啡付款¥19.90",
+            timestampEpochMs = baseTime + 90_000L,
+            notificationKey = "0|com.tencent.mm|100|tag|1",
+        )
+        assertEquals("DUPLICATE_NOTIFICATION", dupKey.reason)
+        assertNull(dupKey.event)
+
+        // After 120s -> allowed again.
+        val afterWindow = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "微信支付",
+            body = "微信支付凭证：已向瑞幸咖啡付款¥19.90",
+            timestampEpochMs = baseTime + 120_001L,
+            notificationKey = "0|com.tencent.mm|100|tag|1",
+        )
+        assertEquals("CAPTURED", afterWindow.reason)
+        assertNotNull(afterWindow.event)
+    }
 }

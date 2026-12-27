@@ -6,9 +6,12 @@ import android.net.Uri
 import android.os.Build
 import com.calicoledger.app.MainActivity
 import com.calicoledger.app.alert.BackgroundCaptureAlertRoute
+import com.calicoledger.app.alert.CaptureAlertDecision
 import com.calicoledger.app.alert.CaptureAlertNotificationManager
+import com.calicoledger.app.alert.CaptureAlertPolicy
 import com.calicoledger.app.alert.CaptureAlertRouter
 import com.calicoledger.app.alert.FloatingConfirmPresenter
+import com.calicoledger.app.alert.RecentDismissedGuard
 import com.calicoledger.app.capture.MlKitScreenshotOcrEngine
 import com.calicoledger.app.ui.components.CalicoToastManager
 import com.calicoledger.capture.base.CaptureChannelType
@@ -41,6 +44,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -108,6 +113,9 @@ class CaptureIngestionManager @Inject constructor(
 ) {
     private var collectorJob: Job? = null
     private var actionScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val processMutex = Mutex()
+    private val recentDismissedGuard = RecentDismissedGuard()
+    private val alertedTransactionIds = LinkedHashSet<String>()
 
     private val _latestPendingPreview = MutableStateFlow<PendingCapturePreview?>(null)
     val latestPendingPreview: StateFlow<PendingCapturePreview?> = _latestPendingPreview.asStateFlow()
@@ -145,6 +153,32 @@ class CaptureIngestionManager @Inject constructor(
         floatingConfirmPresenter.dismiss(transactionId)
     }
 
+    fun recordDismissed(transaction: Transaction) {
+        recentDismissedGuard.recordDismissed(transaction)
+        clearAlertedTransaction(transaction.id)
+    }
+
+    fun markConfirmed(transactionId: String) {
+        clearAlertedTransaction(transactionId)
+    }
+
+    private fun isAlreadyAlerted(transactionId: String): Boolean = synchronized(alertedTransactionIds) {
+        transactionId in alertedTransactionIds
+    }
+
+    private fun markAlerted(transactionId: String) = synchronized(alertedTransactionIds) {
+        alertedTransactionIds.remove(transactionId)
+        alertedTransactionIds.add(transactionId)
+        while (alertedTransactionIds.size > MAX_ALERTED_IDS) {
+            val oldest = alertedTransactionIds.iterator().next()
+            alertedTransactionIds.remove(oldest)
+        }
+    }
+
+    private fun clearAlertedTransaction(transactionId: String) = synchronized(alertedTransactionIds) {
+        alertedTransactionIds.remove(transactionId)
+    }
+
     fun openPendingTransactionById(transactionId: String) {
         actionScope.launch {
             val txn = ledgerRepository.getTransactionById(transactionId) ?: return@launch
@@ -173,12 +207,18 @@ class CaptureIngestionManager @Inject constructor(
             )
         }
         ledgerRepository.confirmTransaction(transactionId)
+        markConfirmed(transactionId)
         clearPendingPreviewIfMatches(transactionId)
         cancelAlerts(transactionId)
     }
 
     suspend fun dismissFromBackground(transactionId: String) {
         val txn = ledgerRepository.getTransactionById(transactionId)
+        if (txn != null) {
+            recordDismissed(txn)
+        } else {
+            clearAlertedTransaction(transactionId)
+        }
         val log = txn?.let {
             CaptureLogEntity(
                 id = "log-dismiss-${UUID.randomUUID()}",
@@ -392,11 +432,11 @@ class CaptureIngestionManager @Inject constructor(
         respectChannelToggle: Boolean,
         suppressBackgroundAlert: Boolean = false,
         forcedCandidateId: String? = null,
-    ): PendingCapturePreview? {
+    ): PendingCapturePreview? = processMutex.withLock {
         val prefs = preferencesRepository.current()
         if (respectChannelToggle && !isChannelEnabledFor(event.source, prefs.enabledChannels)) {
             diagRecorder.record("pipeline skip source=${event.source.name} reason=CHANNEL_DISABLED")
-            return null
+            return@withLock null
         }
 
         val startMs = System.currentTimeMillis()
@@ -425,7 +465,7 @@ class CaptureIngestionManager @Inject constructor(
             parserTimeoutMs = prefs.aiConfig.captureTimeoutMs,
         )
 
-        return when (val result = pipeline.process(event, recentCandidates)) {
+        when (val result = pipeline.process(event, recentCandidates)) {
             is CapturePipelineResult.Ignored -> {
                 val elapsedMs = System.currentTimeMillis() - startMs
                 diagRecorder.record(
@@ -446,10 +486,24 @@ class CaptureIngestionManager @Inject constructor(
             }
 
             is CapturePipelineResult.Captured -> {
-                val (rawTargetTxn, status, isMerged) = when (val dedup = result.deduplicationResult) {
-                    is DeduplicationResult.Unique -> Triple(dedup.transaction, CaptureLogStatus.CAPTURED, false)
-                    is DeduplicationResult.Merged -> Triple(dedup.mergedTransaction, CaptureLogStatus.MERGED, true)
+                val (rawTargetTxn, status, isMerged, previousTxn) = when (val dedup = result.deduplicationResult) {
+                    is DeduplicationResult.Unique ->
+                        Quad(dedup.transaction, CaptureLogStatus.CAPTURED, false, null)
+                    is DeduplicationResult.Merged ->
+                        Quad(
+                            dedup.mergedTransaction,
+                            CaptureLogStatus.MERGED,
+                            true,
+                            recentCandidates.firstOrNull { it.id == dedup.matchedExistingId },
+                        )
                 }
+
+                // Suppress auto-captured duplicates of bills the user just dismissed within 5 minutes.
+                if (respectChannelToggle && !isMerged && recentDismissedGuard.isRecentlyDismissed(rawTargetTxn)) {
+                    diagRecorder.record("pipeline source=${event.source.name} result=SUPPRESSED_DISMISSED")
+                    return@withLock null
+                }
+
                 val matchedCategory = if (!isMerged || !rawTargetTxn.isConfirmed) {
                     MerchantCategoryRuleMatcher.match(rawTargetTxn.merchant, prefs.merchantCategoryRules)
                 } else {
@@ -485,14 +539,40 @@ class CaptureIngestionManager @Inject constructor(
                     usedFallbackParser = result.usedFallbackParser,
                     isMerged = isMerged,
                 )
-                _latestPendingPreview.value = preview
+
+                val alertDecision = CaptureAlertPolicy.decide(
+                    isMerged = isMerged,
+                    previousTransaction = previousTxn,
+                    mergedTransaction = targetTxn,
+                    alreadyAlerted = isAlreadyAlerted(targetTxn.id),
+                )
+
                 if (!suppressBackgroundAlert) {
-                    dispatchBackgroundAlertIfNeeded(preview, prefs)
+                    when (alertDecision) {
+                        CaptureAlertDecision.SHOW_CONFIRM_ALERT -> {
+                            _latestPendingPreview.value = preview
+                            markAlerted(targetTxn.id)
+                            dispatchBackgroundAlertIfNeeded(preview, prefs)
+                        }
+
+                        CaptureAlertDecision.NOTIFY_SILENT_ENRICH -> {
+                            diagRecorder.record("alert decision=NOTIFY_SILENT_ENRICH fg=${appForegroundTracker.isForeground}")
+                            if (appForegroundTracker.isForeground) {
+                                toastManager.showSuccess("已为账单自动补全商户：${targetTxn.merchant}")
+                            }
+                        }
+
+                        CaptureAlertDecision.SUPPRESS -> {
+                            diagRecorder.record("alert decision=SUPPRESS fg=${appForegroundTracker.isForeground}")
+                        }
+                    }
                 }
                 preview
             }
         }
     }
+
+    private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
     private fun dispatchBackgroundAlertIfNeeded(
         preview: PendingCapturePreview,
@@ -586,5 +666,6 @@ class CaptureIngestionManager @Inject constructor(
         // Must exceed DeduplicationEngine.DEFAULT_ENRICHMENT_WINDOW_MS (10 min).
         private const val RECENT_LOOKUP_WINDOW_MS = 15 * 60_000L
         private const val PREVIEW_MAX_LENGTH = 120
+        private const val MAX_ALERTED_IDS = 50
     }
 }

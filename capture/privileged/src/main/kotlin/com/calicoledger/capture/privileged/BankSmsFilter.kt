@@ -6,7 +6,10 @@ import java.util.UUID
 
 class BankSmsFilter(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val debounceWindowMs: Long = DEFAULT_DEBOUNCE_WINDOW_MS,
 ) {
+    private val recentFingerprints = LinkedHashMap<String, Long>(MAX_FINGERPRINTS + 1, 0.75f, false)
+
     fun filter(
         sender: String?,
         body: String?,
@@ -26,6 +29,10 @@ class BankSmsFilter(
         if (!TRANSACTION_VERB_REGEX.containsMatchIn(cleanBody)) return null
         if (!AMOUNT_REGEX.containsMatchIn(cleanBody)) return null
 
+        if (isDuplicateAndRecord(cleanSender, cleanBody, timestampEpochMs)) {
+            return null
+        }
+
         return RawCaptureEvent(
             id = "sms-${idGenerator()}",
             source = CaptureSource.BANK_SMS,
@@ -36,7 +43,29 @@ class BankSmsFilter(
         )
     }
 
+    @Synchronized
+    private fun isDuplicateAndRecord(
+        sender: String,
+        body: String,
+        timestampEpochMs: Long,
+    ): Boolean {
+        val key = "$sender|$body"
+        val lastTime = recentFingerprints[key]
+        if (lastTime != null && timestampEpochMs - lastTime in 0L..debounceWindowMs) {
+            return true
+        }
+        recentFingerprints.remove(key)
+        recentFingerprints[key] = timestampEpochMs
+        while (recentFingerprints.size > MAX_FINGERPRINTS) {
+            val oldest = recentFingerprints.entries.iterator().next().key
+            recentFingerprints.remove(oldest)
+        }
+        return false
+    }
+
     companion object {
+        const val DEFAULT_DEBOUNCE_WINDOW_MS: Long = 30_000L
+        private const val MAX_FINGERPRINTS = 20
         private val BANK_SIGNATURE_REGEX = Regex(
             pattern = "【?(?:中銀香港|中銀|滙豐|匯豐|恒生|恆生|渣打銀行|渣打|東亞銀行|東亞|大新銀行|創興銀行|" +
                 "花旗銀行|星展銀行|星展|招商永隆|中國銀行|工商銀行|建設銀行|農業銀行|交通銀行|招商銀行|" +
