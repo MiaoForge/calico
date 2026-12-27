@@ -174,7 +174,7 @@ class ExternalBillCsvParserTest {
         assertEquals("ali-2026122000001002", income.id)
         assertEquals(50000L, income.originalAmountMinor)
         assertFalse(income.isExpense)
-        assertEquals(TransactionCategory.INCOME, income.category)
+        assertEquals(TransactionCategory.SIDE_HUSTLE, income.category)
         // Falls back to 交易创建时间 when 付款时间 is blank.
         assertEquals(
             LocalDateTime.of(2026, 12, 20, 14, 0, 0)
@@ -216,5 +216,23 @@ class ExternalBillCsvParserTest {
         assertTrue(message.contains("微信支付"))
         assertTrue(message.contains("支付宝"))
         assertTrue(message.contains("三花"))
+    }
+
+    @Test
+    fun classifiesSpecificIncomeCategoriesWhileKeepingGenericIncomeFallback() {
+        val wechatCsv = """
+            微信支付账单明细
+            ----------------------微信支付账单明细列表--------------------
+            交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+            2026-12-26 09:00:00,转账,某某科技,12月工资,收入,¥18000.00,银行卡,已存入,4200002001,/,/
+            2026-12-26 10:00:00,微信红包,好友,新年红包,收入,¥200.00,零钱,已存入零钱,4200002002,/,/
+            2026-12-26 11:00:00,转账,朋友,AA收款,收入,¥50.00,零钱,已存入零钱,4200002003,/,/
+        """.trimIndent()
+
+        val result = parser.parse(wechatCsv)
+        assertEquals(3, result.transactions.size)
+        assertEquals(TransactionCategory.SALARY, result.transactions[0].category)
+        assertEquals(TransactionCategory.GIFT_INCOME, result.transactions[1].category)
+        assertEquals(TransactionCategory.INCOME, result.transactions[2].category)
     }
 }

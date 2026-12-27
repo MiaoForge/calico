@@ -66,19 +66,24 @@ class CsvImportHelper @Inject constructor(
         importBillBytes(rawCsv.toByteArray(Charsets.UTF_8))
 
     suspend fun importBillBytes(bytes: ByteArray): CsvImportSummary = withContext(Dispatchers.IO) {
-        importBillBytesInternal(bytes, allowZipExtraction = true).summary
+        when (val result = parseBillBytesInternal(bytes, allowZipExtraction = true)) {
+            is ParseOutcome.Terminal -> result.attempt.summary
+            is ParseOutcome.Parsed -> persistParsedBatch(result.batch).summary
+        }
     }
 
-    private suspend fun importBillBytesInternal(
+    private suspend fun parseBillBytesInternal(
         bytes: ByteArray,
         allowZipExtraction: Boolean,
-    ): ImportAttempt {
+    ): ParseOutcome {
         return when (BillFileDecoder.detectKind(bytes)) {
             BillFileKind.EMPTY -> {
                 diagRecorder.record("bill import format=EMPTY imported=0 skipped=0")
-                ImportAttempt(
-                    summary = CsvImportSummary(0, 0, "空文件", "文件内容为空，请选择有效的微信/支付宝/三花账单文件"),
-                    recognized = false,
+                ParseOutcome.Terminal(
+                    ImportAttempt(
+                        summary = CsvImportSummary(0, 0, "空文件", "文件内容为空，请选择有效的微信/支付宝/三花账单文件"),
+                        recognized = false,
+                    ),
                 )
             }
 
@@ -86,101 +91,115 @@ class CsvImportHelper @Inject constructor(
                 val rows = runCatching { XlsxTableReader.readFirstSheetRows(bytes) }
                     .getOrElse {
                         diagRecorder.record("bill import format=XLSX_ERROR imported=0 skipped=0")
-                        return ImportAttempt(
-                            summary = CsvImportSummary(
-                                0,
-                                0,
-                                "XLSX 账单",
-                                "无法读取 XLSX 表格，请确认文件完整，或重新从微信支付导出账单",
+                        return ParseOutcome.Terminal(
+                            ImportAttempt(
+                                summary = CsvImportSummary(
+                                    0,
+                                    0,
+                                    "XLSX 账单",
+                                    "无法读取 XLSX 表格，请确认文件完整，或重新从微信支付导出账单",
+                                ),
+                                recognized = false,
                             ),
-                            recognized = false,
                         )
                     }
-                importExternalRows(rows)
+                ParseOutcome.Parsed(parseExternalRows(rows))
             }
 
             BillFileKind.ZIP_ARCHIVE -> {
                 if (!allowZipExtraction) {
                     diagRecorder.record("bill import format=NESTED_ZIP imported=0 skipped=0")
-                    return ImportAttempt(
-                        summary = CsvImportSummary(
-                            0,
-                            0,
-                            "嵌套压缩包",
-                            "暂不支持多层嵌套压缩包，请先解压出 .csv 或 .xlsx 后再导入",
+                    return ParseOutcome.Terminal(
+                        ImportAttempt(
+                            summary = CsvImportSummary(
+                                0,
+                                0,
+                                "嵌套压缩包",
+                                "暂不支持多层嵌套压缩包，请先解压出 .csv 或 .xlsx 后再导入",
+                            ),
+                            recognized = false,
                         ),
-                        recognized = false,
                     )
                 }
-                importZipArchive(bytes)
+                ParseOutcome.Terminal(importZipArchive(bytes))
             }
 
             BillFileKind.LEGACY_XLS_OR_ENCRYPTED_OFFICE -> {
                 diagRecorder.record("bill import format=LEGACY_XLS imported=0 skipped=0")
-                ImportAttempt(
-                    summary = CsvImportSummary(
-                        0,
-                        0,
-                        "旧版或加密 Excel",
-                        "暂不支持旧版 .xls 或加密 Excel 文件，请另存为未加密 .xlsx/.csv 后导入",
+                ParseOutcome.Terminal(
+                    ImportAttempt(
+                        summary = CsvImportSummary(
+                            0,
+                            0,
+                            "旧版或加密 Excel",
+                            "暂不支持旧版 .xls 或加密 Excel 文件，请另存为未加密 .xlsx/.csv 后导入",
+                        ),
+                        recognized = false,
                     ),
-                    recognized = false,
                 )
             }
 
             BillFileKind.PDF -> {
                 diagRecorder.record("bill import format=PDF imported=0 skipped=0")
-                ImportAttempt(
-                    summary = CsvImportSummary(
-                        0,
-                        0,
-                        "PDF 文件",
-                        "暂不支持 PDF 账单，请导出微信支付(.xlsx/.csv)或支付宝(.csv)后导入",
+                ParseOutcome.Terminal(
+                    ImportAttempt(
+                        summary = CsvImportSummary(
+                            0,
+                            0,
+                            "PDF 文件",
+                            "暂不支持 PDF 账单，请导出微信支付(.xlsx/.csv)或支付宝(.csv)后导入",
+                        ),
+                        recognized = false,
                     ),
-                    recognized = false,
                 )
             }
 
             BillFileKind.UNSUPPORTED_ARCHIVE -> {
                 diagRecorder.record("bill import format=UNSUPPORTED_ARCHIVE imported=0 skipped=0")
-                ImportAttempt(
-                    summary = CsvImportSummary(
-                        0,
-                        0,
-                        "压缩包",
-                        "暂不支持直接解析此类压缩包，请先解压出 .csv 或 .xlsx 后再导入",
+                ParseOutcome.Terminal(
+                    ImportAttempt(
+                        summary = CsvImportSummary(
+                            0,
+                            0,
+                            "压缩包",
+                            "暂不支持直接解析此类压缩包，请先解压出 .csv 或 .xlsx 后再导入",
+                        ),
+                        recognized = false,
                     ),
-                    recognized = false,
                 )
             }
 
             BillFileKind.IMAGE -> {
                 diagRecorder.record("bill import format=IMAGE imported=0 skipped=0")
-                ImportAttempt(
-                    summary = CsvImportSummary(
-                        0,
-                        0,
-                        "图片文件",
-                        "检测到图片文件，请使用「截图记账」；此处仅支持微信/支付宝/三花账单文件",
+                ParseOutcome.Terminal(
+                    ImportAttempt(
+                        summary = CsvImportSummary(
+                            0,
+                            0,
+                            "图片文件",
+                            "检测到图片文件，请使用「截图记账」；此处仅支持微信/支付宝/三花账单文件",
+                        ),
+                        recognized = false,
                     ),
-                    recognized = false,
                 )
             }
 
             BillFileKind.OTHER_BINARY -> {
                 diagRecorder.record("bill import format=BINARY imported=0 skipped=0")
-                ImportAttempt(
-                    summary = CsvImportSummary(
-                        0,
-                        0,
-                        "不支持的文件",
-                        "不支持的文件格式，请导入微信支付(.xlsx/.csv)、支付宝(.csv)或三花双币(.csv)",
+                ParseOutcome.Terminal(
+                    ImportAttempt(
+                        summary = CsvImportSummary(
+                            0,
+                            0,
+                            "不支持的文件",
+                            "不支持的文件格式，请导入微信支付(.xlsx/.csv)、支付宝(.csv)或三花双币(.csv)",
+                        ),
+                        recognized = false,
                     ),
-                    recognized = false,
                 )
             }
 
-            BillFileKind.TEXT -> importDecodedText(bytes)
+            BillFileKind.TEXT -> parseDecodedText(bytes)
         }
     }
 
@@ -239,62 +258,68 @@ class CsvImportHelper @Inject constructor(
             }
 
             is BillZipExtractResult.Extracted -> {
-                var recognizedCount = 0
-                var totalImported = 0
-                var totalMerged = 0
-                var totalDuplicate = 0
-                var totalSkipped = 0
-                val contributingFormatLabels = linkedSetOf<String>()
-                val recognizedFormatLabels = linkedSetOf<String>()
-                var firstRecognizedError: String? = null
+                val recognizedBatches = mutableListOf<ParsedBillBatch>()
                 var fallback: ImportAttempt? = null
 
                 for (entry in extracted.entries) {
-                    val attempt = importBillBytesInternal(entry.bytes, allowZipExtraction = false)
-                    if (attempt.recognized) {
-                        recognizedCount++
-                        val s = attempt.summary
-                        totalImported += s.importedCount
-                        totalMerged += s.mergedCount
-                        totalDuplicate += s.duplicateCount
-                        totalSkipped += s.skippedCount
-                        if (s.formatLabel.isNotBlank()) {
-                            recognizedFormatLabels.add(s.formatLabel)
-                            if (s.importedCount > 0 || s.mergedCount > 0 || s.duplicateCount > 0) {
-                                contributingFormatLabels.add(s.formatLabel)
+                    when (val outcome = parseBillBytesInternal(entry.bytes, allowZipExtraction = false)) {
+                        is ParseOutcome.Parsed -> {
+                            if (outcome.batch.recognized) {
+                                recognizedBatches.add(outcome.batch)
+                            } else if (fallback == null) {
+                                fallback = ImportAttempt(
+                                    summary = CsvImportSummary(
+                                        importedCount = 0,
+                                        skippedCount = outcome.batch.skippedRows,
+                                        formatLabel = outcome.batch.formatLabel,
+                                        errorSummary = outcome.batch.errorSummary,
+                                    ),
+                                    recognized = false,
+                                )
                             }
                         }
-                        if (firstRecognizedError == null && s.errorSummary != null) {
-                            firstRecognizedError = s.errorSummary
+
+                        is ParseOutcome.Terminal -> {
+                            if (fallback == null) {
+                                fallback = outcome.attempt
+                            }
                         }
-                    } else if (fallback == null) {
-                        fallback = attempt
                     }
                 }
 
-                if (recognizedCount > 0) {
+                if (recognizedBatches.isNotEmpty()) {
+                    val contributingFormatLabels = recognizedBatches
+                        .filter { it.transactions.isNotEmpty() }
+                        .map { it.formatLabel }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    val recognizedFormatLabels = recognizedBatches
+                        .map { it.formatLabel }
+                        .filter { it.isNotBlank() }
+                        .distinct()
                     val labels = contributingFormatLabels.ifEmpty { recognizedFormatLabels }
                     val combinedFormatLabel = when {
                         labels.isEmpty() -> "压缩包账单"
                         labels.size == 1 -> labels.first()
                         else -> labels.joinToString(" / ")
                     }
-                    val effectiveError = if (totalImported == 0 && totalMerged == 0 && totalDuplicate == 0) {
-                        firstRecognizedError
-                    } else {
-                        null
-                    }
-                    return ImportAttempt(
-                        summary = CsvImportSummary(
-                            importedCount = totalImported,
-                            skippedCount = totalSkipped,
-                            formatLabel = combinedFormatLabel,
-                            errorSummary = effectiveError,
-                            duplicateCount = totalDuplicate,
-                            mergedCount = totalMerged,
-                        ),
+                    val combinedLogCode = recognizedBatches
+                        .map { it.logFormatCode }
+                        .distinct()
+                        .joinToString("+")
+                        .ifEmpty { "ZIP" }
+                    val combinedBatch = ParsedBillBatch(
+                        formatLabel = combinedFormatLabel,
+                        logFormatCode = combinedLogCode,
+                        logDescription = "导入$combinedFormatLabel",
+                        transactions = recognizedBatches.flatMap { it.transactions },
+                        skippedRows = recognizedBatches.sumOf { it.skippedRows },
+                        errorSummary = recognizedBatches.firstNotNullOfOrNull { it.errorSummary },
                         recognized = true,
                     )
+                    // Deduplicate all entries together against the pre-import snapshot so distinct
+                    // transactions within 120s across separate archive files are never fuzzy-merged.
+                    return persistParsedBatch(combinedBatch)
                 }
 
                 fallback ?: ImportAttempt(
@@ -310,50 +335,32 @@ class CsvImportHelper @Inject constructor(
         }
     }
 
-    private suspend fun importDecodedText(bytes: ByteArray): ImportAttempt {
+    private suspend fun parseDecodedText(bytes: ByteArray): ParseOutcome {
         val decodedText = BillFileDecoder.decodeTextAuto(bytes)
         val trimmed = decodedText.trim()
         if (trimmed.isEmpty()) {
             diagRecorder.record("bill import format=EMPTY imported=0 skipped=0")
-            return ImportAttempt(
-                summary = CsvImportSummary(0, 0, "空文件", "文件内容为空，请选择有效的微信/支付宝/三花账单文件"),
-                recognized = false,
+            return ParseOutcome.Terminal(
+                ImportAttempt(
+                    summary = CsvImportSummary(0, 0, "空文件", "文件内容为空，请选择有效的微信/支付宝/三花账单文件"),
+                    recognized = false,
+                ),
             )
         }
 
         val firstLine = trimmed.trimStart('\uFEFF').lineSequence().firstOrNull().orEmpty().lowercase(Locale.ROOT)
         if (firstLine.contains("original_currency") && firstLine.contains("fx_rate") && firstLine.contains("primary_amount")) {
             val result = dualCurrencyCsvCodec.import(decodedText)
-            val existing = ledgerRepository.observeAllTransactions().first()
-            val dedup = BillImportDeduplicator.deduplicate(existing = existing, incoming = result.transactions)
-            val toPersist = dedup.toInsert + dedup.toUpdateMerged
-            if (toPersist.isNotEmpty()) {
-                ledgerRepository.importTransactions(
-                    transactions = toPersist,
-                    log = CaptureLogEntity(
-                        id = "log-csv-${UUID.randomUUID()}",
-                        source = CaptureSource.CSV_IMPORT.name,
-                        sanitizedPreview = "导入三花标准双币 CSV ${dedup.toInsert.size} 笔，合并 ${dedup.mergedCount} 笔，跳过重复 ${dedup.duplicateCount} 笔",
-                        status = CaptureLogStatus.CAPTURED.name,
-                        linkedTransactionId = null,
-                        timestampEpochMs = System.currentTimeMillis(),
-                    ),
-                )
-            }
-            diagRecorder.record(
-                "bill import format=CALICO_CSV imported=${dedup.toInsert.size} merged=${dedup.mergedCount} " +
-                    "dup=${dedup.duplicateCount} skipped=${result.skippedRows}",
-            )
-            return ImportAttempt(
-                summary = CsvImportSummary(
-                    importedCount = dedup.toInsert.size,
-                    skippedCount = result.skippedRows,
+            return ParseOutcome.Parsed(
+                ParsedBillBatch(
                     formatLabel = "三花标准双币 CSV",
+                    logFormatCode = "CALICO_CSV",
+                    logDescription = "导入三花标准双币 CSV",
+                    transactions = result.transactions,
+                    skippedRows = result.skippedRows,
                     errorSummary = result.errors.firstOrNull()?.message,
-                    duplicateCount = dedup.duplicateCount,
-                    mergedCount = dedup.mergedCount,
+                    recognized = true,
                 ),
-                recognized = true,
             )
         }
 
@@ -363,23 +370,23 @@ class CsvImportHelper @Inject constructor(
         val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
         val parser = externalBillCsvParserFactory.create(prefs.primaryCurrency, converter)
         val externalResult = parser.parse(decodedText)
-        return finishExternalImport(externalResult, prefs.merchantCategoryRules)
+        return ParseOutcome.Parsed(toExternalBatch(externalResult, prefs.merchantCategoryRules))
     }
 
-    private suspend fun importExternalRows(rows: List<List<String>>): ImportAttempt {
+    private suspend fun parseExternalRows(rows: List<List<String>>): ParsedBillBatch {
         val prefs = preferencesRepository.current()
         ledgerRepository.ensureDefaultRatesSeeded(System.currentTimeMillis())
         val rates = ledgerRepository.getCurrencyRates()
         val converter = CurrencyConverter(rates, pivotCurrency = prefs.primaryCurrency)
         val parser = externalBillCsvParserFactory.create(prefs.primaryCurrency, converter)
         val externalResult = parser.parseRows(rows)
-        return finishExternalImport(externalResult, prefs.merchantCategoryRules)
+        return toExternalBatch(externalResult, prefs.merchantCategoryRules)
     }
 
-    private suspend fun finishExternalImport(
+    private fun toExternalBatch(
         externalResult: ExternalBillImportResult,
         categoryRules: Map<String, com.calicoledger.core.model.TransactionCategory>,
-    ): ImportAttempt {
+    ): ParsedBillBatch {
         val formatName = when (externalResult.billType) {
             ExternalBillType.WECHAT_PAY -> "微信支付账单"
             ExternalBillType.ALIPAY -> "支付宝账单"
@@ -388,10 +395,26 @@ class CsvImportHelper @Inject constructor(
 
         val enrichedIncoming = externalResult.transactions.map { txn ->
             val matchedCategory = MerchantCategoryRuleMatcher.match(txn.merchant, categoryRules)
-            if (matchedCategory != null) txn.copy(category = matchedCategory) else txn
+            if (matchedCategory != null && matchedCategory.isIncomeCategory == !txn.isExpense) {
+                txn.copy(category = matchedCategory)
+            } else {
+                txn
+            }
         }
+        return ParsedBillBatch(
+            formatLabel = formatName,
+            logFormatCode = externalResult.billType.name,
+            logDescription = "导入$formatName",
+            transactions = enrichedIncoming,
+            skippedRows = externalResult.skippedRows,
+            errorSummary = externalResult.errors.firstOrNull()?.message,
+            recognized = externalResult.billType != ExternalBillType.UNKNOWN,
+        )
+    }
+
+    private suspend fun persistParsedBatch(batch: ParsedBillBatch): ImportAttempt {
         val existing = ledgerRepository.observeAllTransactions().first()
-        val dedup = BillImportDeduplicator.deduplicate(existing = existing, incoming = enrichedIncoming)
+        val dedup = BillImportDeduplicator.deduplicate(existing = existing, incoming = batch.transactions)
         val toPersist = dedup.toInsert + dedup.toUpdateMerged
 
         if (toPersist.isNotEmpty()) {
@@ -400,7 +423,7 @@ class CsvImportHelper @Inject constructor(
                 log = CaptureLogEntity(
                     id = "log-csv-${UUID.randomUUID()}",
                     source = CaptureSource.CSV_IMPORT.name,
-                    sanitizedPreview = "导入${formatName} ${dedup.toInsert.size} 笔，合并 ${dedup.mergedCount} 笔，跳过重复 ${dedup.duplicateCount} 笔",
+                    sanitizedPreview = "${batch.logDescription} ${dedup.toInsert.size} 笔，合并 ${dedup.mergedCount} 笔，跳过重复 ${dedup.duplicateCount} 笔",
                     status = CaptureLogStatus.CAPTURED.name,
                     linkedTransactionId = null,
                     timestampEpochMs = System.currentTimeMillis(),
@@ -410,21 +433,41 @@ class CsvImportHelper @Inject constructor(
 
         // Privacy-safe metadata only; never log merchant names, amounts, or file contents.
         diagRecorder.record(
-            "bill import format=${externalResult.billType.name} imported=${dedup.toInsert.size} " +
-                "merged=${dedup.mergedCount} dup=${dedup.duplicateCount} skipped=${externalResult.skippedRows}",
+            "bill import format=${batch.logFormatCode} imported=${dedup.toInsert.size} " +
+                "merged=${dedup.mergedCount} dup=${dedup.duplicateCount} skipped=${batch.skippedRows}",
         )
+        val effectiveError = if (dedup.toInsert.isEmpty() && dedup.mergedCount == 0 && dedup.duplicateCount == 0) {
+            batch.errorSummary
+        } else {
+            null
+        }
         return ImportAttempt(
             summary = CsvImportSummary(
                 importedCount = dedup.toInsert.size,
-                skippedCount = externalResult.skippedRows,
-                formatLabel = formatName,
-                errorSummary = externalResult.errors.firstOrNull()?.message,
+                skippedCount = batch.skippedRows,
+                formatLabel = batch.formatLabel,
+                errorSummary = effectiveError,
                 duplicateCount = dedup.duplicateCount,
                 mergedCount = dedup.mergedCount,
             ),
-            recognized = externalResult.billType != ExternalBillType.UNKNOWN,
+            recognized = batch.recognized,
         )
     }
+
+    private sealed interface ParseOutcome {
+        data class Parsed(val batch: ParsedBillBatch) : ParseOutcome
+        data class Terminal(val attempt: ImportAttempt) : ParseOutcome
+    }
+
+    private data class ParsedBillBatch(
+        val formatLabel: String,
+        val logFormatCode: String,
+        val logDescription: String,
+        val transactions: List<com.calicoledger.core.model.Transaction>,
+        val skippedRows: Int,
+        val errorSummary: String?,
+        val recognized: Boolean,
+    )
 
     private data class ImportAttempt(
         val summary: CsvImportSummary,

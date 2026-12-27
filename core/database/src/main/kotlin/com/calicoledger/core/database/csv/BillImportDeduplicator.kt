@@ -143,8 +143,8 @@ object BillImportDeduplicator {
             existing.merchant
         }
         val chosenCategory = if (
-            existing.category == TransactionCategory.OTHER &&
-            candidate.category != TransactionCategory.OTHER
+            isGenericCategory(existing.category) &&
+            !isGenericCategory(candidate.category)
         ) {
             candidate.category
         } else {
@@ -158,6 +158,11 @@ object BillImportDeduplicator {
             mergedSources = mergedSources,
         )
     }
+
+    private fun isGenericCategory(category: TransactionCategory): Boolean =
+        category == TransactionCategory.OTHER ||
+            category == TransactionCategory.INCOME ||
+            category == TransactionCategory.OTHER_INCOME
 
     private fun isGenericMerchant(raw: String): Boolean {
         val normalized = raw.trim().lowercase()

@@ -285,6 +285,37 @@ class CsvImportHelperTest {
     }
 
     @Test
+    fun keepsDistinctSameAmountTransactionsWithinWindowAcrossSeparateZipCsvs() = runTest {
+        val storedTransactions = mutableListOf<Transaction>()
+        every { ledgerRepository.observeAllTransactions() } answers { flowOf(storedTransactions.toList()) }
+        coEvery { ledgerRepository.importTransactions(any(), any()) } answers {
+            storedTransactions.addAll(firstArg<List<Transaction>>())
+        }
+
+        val firstCsv = """
+            交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注
+            2026-12-26 10:00:00,餐饮美食,商户甲,早餐,支出,10.00,花呗,交易成功,1001,S1,
+        """.trimIndent()
+        val secondCsv = """
+            交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号,商家订单号,备注
+            2026-12-26 10:01:00,餐饮美食,商户乙,饮品,支出,10.00,花呗,交易成功,1002,S2,
+        """.trimIndent()
+        val multiZip = buildZip(
+            linkedMapOf(
+                "part_1.csv" to firstCsv.toByteArray(Charsets.UTF_8),
+                "part_2.csv" to secondCsv.toByteArray(Charsets.UTF_8),
+            ),
+        )
+
+        val summary = helper.importBillBytes(multiZip)
+        assertEquals(2, summary.importedCount)
+        assertEquals(0, summary.duplicateCount)
+        assertEquals(0, summary.mergedCount)
+        assertEquals(listOf("ali-1001", "ali-1002"), storedTransactions.map { it.id })
+        coVerify(exactly = 1) { ledgerRepository.importTransactions(any(), any()) }
+    }
+
+    @Test
     fun rejectsZipWithOversizedSkippedNonBillEntryCleanlyInChinese() = runTest {
         val validCsv = """
             交易时间,交易分类,交易对方,商品说明,收/支,金额,收/付款方式,交易状态,交易订单号

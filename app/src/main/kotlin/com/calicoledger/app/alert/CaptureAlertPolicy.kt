@@ -31,8 +31,8 @@ object CaptureAlertPolicy {
             DeduplicationEngine.isGenericMerchant(previousTransaction.merchant) &&
             !DeduplicationEngine.isGenericMerchant(mergedTransaction.merchant)
         val categoryUpgraded = previousTransaction != null &&
-            previousTransaction.category == TransactionCategory.OTHER &&
-            mergedTransaction.category != TransactionCategory.OTHER
+            isGenericCategory(previousTransaction.category) &&
+            !isGenericCategory(mergedTransaction.category)
 
         if (mergedTransaction.isConfirmed) {
             return if (merchantUpgraded) {
@@ -48,6 +48,11 @@ object CaptureAlertPolicy {
             CaptureAlertDecision.SUPPRESS
         }
     }
+
+    private fun isGenericCategory(category: TransactionCategory): Boolean =
+        category == TransactionCategory.OTHER ||
+            category == TransactionCategory.INCOME ||
+            category == TransactionCategory.OTHER_INCOME
 }
 
 /**

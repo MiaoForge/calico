@@ -234,5 +234,31 @@ class AiInsightsEngineTest {
         val aiQa = engine(enabled = true).answerQuestion("这个月港币一共花了多少？", txns, CurrencyCode.CNY, converter = converter)
         assertTrue(aiQa.usedAi)
         assertTrue(aiQa.answer.contains("HK$ 68.00"))
+
+        val withIncomeTxns = txns + listOf(
+            sampleTx("i0", primaryMinor = 1500000L, merchant = "某某科技发薪", category = TransactionCategory.SALARY, isExpense = false),
+            sampleTx("i1", primaryMinor = 300000L, merchant = "公司年终奖", category = TransactionCategory.BONUS, isExpense = false),
+            sampleTx("i2", primaryMinor = 100000L, merchant = "基金分红", category = TransactionCategory.INVESTMENT, isExpense = false),
+            sampleTx("i3", primaryMinor = 50000L, merchant = "朋友转账", category = TransactionCategory.INCOME, isExpense = false),
+        )
+        val salaryAnswer = offline.answerQuestion("工资有多少？", withIncomeTxns, CurrencyCode.CNY, converter = converter)
+        assertTrue(salaryAnswer.answer.contains("工资共收入 1 笔"))
+        assertTrue(salaryAnswer.answer.contains("¥15,000.00"))
+
+        val bonusAnswer = offline.answerQuestion("奖金收入有多少？", withIncomeTxns, CurrencyCode.CNY, converter = converter)
+        assertTrue(bonusAnswer.answer.contains("奖金共收入 1 笔"))
+        assertTrue(bonusAnswer.answer.contains("¥3,000.00"))
+
+        val otherIncomeAnswer = offline.answerQuestion("其他收入有多少？", withIncomeTxns, CurrencyCode.CNY, converter = converter)
+        assertTrue(otherIncomeAnswer.answer.contains("其他收入共收入 1 笔"))
+        assertTrue(otherIncomeAnswer.answer.contains("¥500.00"))
+
+        val totalIncomeAnswer = offline.answerQuestion("这个月总收入多少？", withIncomeTxns, CurrencyCode.CNY, converter = converter)
+        assertTrue(totalIncomeAnswer.answer.contains("当前共记录 4 笔收入"))
+        assertTrue(totalIncomeAnswer.answer.contains("¥19,500.00"))
+
+        val broadIncomeAnswer = offline.answerQuestion("这个月收入多少？", withIncomeTxns, CurrencyCode.CNY, converter = converter)
+        assertTrue(broadIncomeAnswer.answer.contains("当前共记录 4 笔收入"))
+        assertTrue(broadIncomeAnswer.answer.contains("¥19,500.00"))
     }
 }

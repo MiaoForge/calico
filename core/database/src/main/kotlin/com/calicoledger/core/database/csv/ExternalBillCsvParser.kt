@@ -268,8 +268,12 @@ class ExternalBillCsvParser(
         merchant: String,
         itemDesc: String,
     ): TransactionCategory {
-        if (!isExpense) return TransactionCategory.INCOME
         val combined = "$externalCategory $merchant $itemDesc".lowercase(Locale.ROOT)
+        if (!isExpense) {
+            return INCOME_CATEGORY_RULES.firstOrNull { (_, keywords) ->
+                keywords.any { combined.contains(it) }
+            }?.first ?: TransactionCategory.INCOME
+        }
         return CATEGORY_RULES.firstOrNull { (_, keywords) ->
             keywords.any { combined.contains(it) }
         }?.first ?: TransactionCategory.OTHER
@@ -359,6 +363,15 @@ class ExternalBillCsvParser(
             TransactionCategory.HOUSING to listOf("家居家装", "酒店旅游", "居住", "房租", "酒店", "民宿", "宜家"),
             TransactionCategory.MEDICAL to listOf("医疗", "健康", "医院", "药店", "诊所"),
             TransactionCategory.EDUCATION to listOf("教育", "学习", "课程", "图书", "书店"),
+        )
+
+        private val INCOME_CATEGORY_RULES: List<Pair<TransactionCategory, List<String>>> = listOf(
+            TransactionCategory.SALARY to listOf("工资", "发薪", "薪资", "薪水", "salary", "payroll"),
+            TransactionCategory.BONUS to listOf("奖金", "年终奖", "绩效奖", "bonus"),
+            TransactionCategory.ALLOWANCE to listOf("补贴", "津贴", "补助", "餐补", "房补", "交通补", "allowance"),
+            TransactionCategory.SIDE_HUSTLE to listOf("兼职", "副业", "外快", "稿费", "劳务费", "freelance"),
+            TransactionCategory.INVESTMENT to listOf("投资收益", "理财收益", "股息", "分红", "利息", "基金收益", "dividend"),
+            TransactionCategory.GIFT_INCOME to listOf("礼金", "红包", "压岁钱", "份子钱"),
         )
 
         internal fun normalizeCellValue(raw: String): String {

@@ -180,4 +180,35 @@ class LedgerAiParserTest {
         val sanitized = sanitizer.sanitize(event.rawText)
         assertNull(parserForServer(timeoutMs = 150L).parse(sanitized, event))
     }
+
+    @Test
+    fun resolvesIncomeCategoriesAndGuardsAgainstCrossDirectionMismatch() {
+        val parser = parserForServer()
+
+        val salary = parser.decodePayload(
+            """{"merchant":"某科技公司","amount":"18000.00","currency":"CNY","category":"SALARY","account":"招行储蓄卡","is_expense":false}""",
+        )
+        assertEquals(TransactionCategory.SALARY, salary?.category)
+        assertFalse(salary?.isExpense ?: true)
+
+        val bonusZh = parser.decodePayload(
+            """{"merchant":"某科技公司","amount":"5000.00","currency":"CNY","category":"奖金","account":"招行储蓄卡","is_expense":false}""",
+        )
+        assertEquals(TransactionCategory.BONUS, bonusZh?.category)
+
+        val legacyIncome = parser.decodePayload(
+            """{"merchant":"某客户","amount":"800.00","currency":"CNY","category":"INCOME","account":"微信零钱","is_expense":false}""",
+        )
+        assertEquals(TransactionCategory.OTHER_INCOME, legacyIncome?.category)
+
+        val mismatchedExpenseOnIncome = parser.decodePayload(
+            """{"merchant":"某客户","amount":"800.00","currency":"CNY","category":"FOOD","account":"微信零钱","is_expense":false}""",
+        )
+        assertEquals(TransactionCategory.OTHER_INCOME, mismatchedExpenseOnIncome?.category)
+
+        val mismatchedIncomeOnExpense = parser.decodePayload(
+            """{"merchant":"星巴克","amount":"42.50","currency":"CNY","category":"SALARY","account":"微信零钱","is_expense":true}""",
+        )
+        assertEquals(TransactionCategory.OTHER, mismatchedIncomeOnExpense?.category)
+    }
 }

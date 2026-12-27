@@ -84,8 +84,8 @@ class DeduplicationEngine(
         val chosenMerchant = pickRicherMerchant(existing.merchant, candidate.merchant)
         val chosenAccount = pickRicherAccount(existing.account, candidate.account)
         val chosenCategory = if (
-            existing.category == TransactionCategory.OTHER &&
-            candidate.category != TransactionCategory.OTHER
+            isGenericCategory(existing.category) &&
+            !isGenericCategory(candidate.category)
         ) {
             candidate.category
         } else {
@@ -119,6 +119,11 @@ class DeduplicationEngine(
             isConfirmed = existing.isConfirmed || candidate.isConfirmed,
         )
     }
+
+    private fun isGenericCategory(category: TransactionCategory): Boolean =
+        category == TransactionCategory.OTHER ||
+            category == TransactionCategory.INCOME ||
+            category == TransactionCategory.OTHER_INCOME
 
     private fun pickRicherMerchant(first: String, second: String): String {
         val firstScore = merchantRichnessScore(first)

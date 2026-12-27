@@ -509,7 +509,10 @@ class CaptureIngestionManager @Inject constructor(
                 } else {
                     null
                 }
-                val targetTxn = if (matchedCategory != null) {
+                val targetTxn = if (
+                    matchedCategory != null &&
+                    matchedCategory.isIncomeCategory == !rawTargetTxn.isExpense
+                ) {
                     rawTargetTxn.copy(category = matchedCategory)
                 } else {
                     rawTargetTxn

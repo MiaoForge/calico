@@ -25,14 +25,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,8 +47,10 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +69,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.calicoledger.app.R
+import com.calicoledger.app.data.ManualAccountOptions
 import com.calicoledger.app.data.PendingCapturePreview
 import com.calicoledger.app.ui.components.CategoryIconBadge
 import com.calicoledger.app.ui.theme.CalicoTheme
@@ -119,7 +129,10 @@ fun AutoCaptureConfirmSheet(
     val txn = preview.transaction
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var merchantText by remember(txn.id) { mutableStateOf(txn.merchant) }
-    var selectedCategory by remember(txn.id) { mutableStateOf(txn.category) }
+    var selectedCategory by remember(txn.id) {
+        mutableStateOf(TransactionCategory.normalizeExistingForDirection(txn.category, txn.isExpense))
+    }
+    val availableCategories = remember(txn.isExpense) { TransactionCategory.categoriesFor(txn.isExpense) }
     var noteText by remember(txn.id) { mutableStateOf(txn.note.orEmpty()) }
     var showSanitized by remember(txn.id) { mutableStateOf(false) }
     val isGenericMerchant = remember(txn.merchant) { DeduplicationEngine.isGenericMerchant(txn.merchant) }
@@ -236,6 +249,7 @@ fun AutoCaptureConfirmSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("分类", fontSize = 11.sp, color = colors.textMuted)
                     CategoryChipRow(
+                        categories = availableCategories,
                         selected = selectedCategory,
                         onSelect = { selectedCategory = it },
                     )
@@ -343,13 +357,21 @@ fun TransactionDetailSheet(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var isExpense by remember(transaction.id) { mutableStateOf(transaction.isExpense) }
+    var categorySelection by remember(transaction.id) {
+        mutableStateOf(
+            DirectionCategorySelection.fromExisting(
+                isExpense = transaction.isExpense,
+                existingCategory = transaction.category,
+            ),
+        )
+    }
+    val isExpense = categorySelection.isExpense
+    val selectedCategory = categorySelection.selectedCategory
     var selectedCurrency by remember(transaction.id) { mutableStateOf(transaction.originalCurrency) }
     var amountText by remember(transaction.id) {
         mutableStateOf(transaction.originalAmount.toBigDecimal().toPlainString())
     }
     var merchantText by remember(transaction.id) { mutableStateOf(transaction.merchant) }
-    var selectedCategory by remember(transaction.id) { mutableStateOf(transaction.category) }
     var noteText by remember(transaction.id) { mutableStateOf(transaction.note.orEmpty()) }
     var timestampMs by remember(transaction.id) { mutableLongStateOf(transaction.timestampEpochMs) }
 
@@ -452,7 +474,9 @@ fun TransactionDetailSheet(
                             .weight(1f)
                             .clip(RoundedCornerShape(11.dp))
                             .background(if (active) colors.surface else Color.Transparent)
-                            .clickable { isExpense = expenseFlag }
+                            .clickable {
+                                categorySelection = categorySelection.switchDirection(expenseFlag)
+                            }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -590,8 +614,9 @@ fun TransactionDetailSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("修改分类", fontSize = 11.sp, color = colors.textMuted)
                     CategoryChipRow(
+                        categories = categorySelection.availableCategories,
                         selected = selectedCategory,
-                        onSelect = { selectedCategory = it },
+                        onSelect = { categorySelection = categorySelection.selectCategory(it) },
                     )
                 }
                 OutlinedTextField(
@@ -657,6 +682,8 @@ fun TransactionDetailSheet(
 fun ManualAddTransactionSheet(
     primaryCurrency: CurrencyCode,
     converter: CurrencyConverter,
+    availableAccounts: List<String>,
+    onAddCustomAccount: (String) -> Unit,
     onSave: (
         isExpense: Boolean,
         currency: CurrencyCode,
@@ -672,12 +699,18 @@ fun ManualAddTransactionSheet(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var isExpense by remember { mutableStateOf(true) }
+    val resolvedAccounts = remember(availableAccounts) {
+        if (availableAccounts.isNotEmpty()) availableAccounts else ManualAccountOptions.DEFAULT_ACCOUNTS
+    }
+    var categorySelection by remember { mutableStateOf(DirectionCategorySelection.initial(isExpense = true)) }
+    val isExpense = categorySelection.isExpense
+    val category = categorySelection.selectedCategory
     var currency by remember { mutableStateOf(primaryCurrency) }
     var amountText by remember { mutableStateOf("") }
     var merchant by remember { mutableStateOf("") }
-    var account by remember { mutableStateOf("微信零钱") }
-    var category by remember { mutableStateOf(TransactionCategory.FOOD) }
+    var account by remember { mutableStateOf(ManualAccountOptions.defaultSelectedAccount(resolvedAccounts)) }
+    var accountDropdownExpanded by remember { mutableStateOf(false) }
+    var showAddAccountDialog by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     var selectedTimestampMs by remember { mutableStateOf<Long?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -734,8 +767,7 @@ fun ManualAddTransactionSheet(
                             .clip(RoundedCornerShape(11.dp))
                             .background(if (active) colors.surface else Color.Transparent)
                             .clickable {
-                                isExpense = expenseFlag
-                                if (!expenseFlag) category = TransactionCategory.INCOME
+                                categorySelection = categorySelection.switchDirection(expenseFlag)
                             }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
@@ -823,15 +855,89 @@ fun ManualAddTransactionSheet(
                 colors = calicoFieldColors(),
             )
 
-            OutlinedTextField(
-                value = account,
-                onValueChange = { account = it },
-                label = { Text("账户") },
-                singleLine = true,
+            ExposedDropdownMenuBox(
+                expanded = accountDropdownExpanded,
+                onExpandedChange = { accountDropdownExpanded = it },
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = calicoFieldColors(),
-            )
+            ) {
+                OutlinedTextField(
+                    value = account,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("账户") },
+                    singleLine = true,
+                    trailingIcon = {
+                        ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountDropdownExpanded)
+                    },
+                    modifier = Modifier
+                        .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                        .fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = calicoFieldColors(),
+                )
+                ExposedDropdownMenu(
+                    expanded = accountDropdownExpanded,
+                    onDismissRequest = { accountDropdownExpanded = false },
+                    containerColor = colors.surface,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    resolvedAccounts.forEach { option ->
+                        val isSelected = option == account
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = option,
+                                    fontSize = 14.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) colors.primary else colors.textPrimary,
+                                )
+                            },
+                            trailingIcon = if (isSelected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "已选择",
+                                        tint = colors.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                account = option
+                                accountDropdownExpanded = false
+                            },
+                        )
+                    }
+                    HorizontalDivider(
+                        color = colors.borderHairline,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "新增账户",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        },
+                        onClick = {
+                            accountDropdownExpanded = false
+                            showAddAccountDialog = true
+                        },
+                    )
+                }
+            }
 
             // Optional historical date/time picker row
             Row(
@@ -888,7 +994,11 @@ fun ManualAddTransactionSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("分类", fontSize = 11.sp, color = colors.textSecondary)
-                CategoryChipRow(selected = category, onSelect = { category = it })
+                CategoryChipRow(
+                    categories = categorySelection.availableCategories,
+                    selected = category,
+                    onSelect = { categorySelection = categorySelection.selectCategory(it) },
+                )
             }
 
             OutlinedTextField(
@@ -907,13 +1017,15 @@ fun ManualAddTransactionSheet(
 
             Button(
                 onClick = {
+                    val resolvedAccount = ManualAccountOptions.normalize(account)
+                        ?: ManualAccountOptions.defaultSelectedAccount(resolvedAccounts)
                     val saved = onSave(
                         isExpense,
                         currency,
                         amountText,
                         merchant,
                         category,
-                        account,
+                        resolvedAccount,
                         note,
                         selectedTimestampMs ?: System.currentTimeMillis(),
                     )
@@ -934,21 +1046,107 @@ fun ManualAddTransactionSheet(
             }
         }
     }
+
+    if (showAddAccountDialog) {
+        AddCustomAccountDialog(
+            onDismiss = { showAddAccountDialog = false },
+            onConfirm = { normalized ->
+                val selected = ManualAccountOptions.findCanonicalOrNormalized(resolvedAccounts, normalized)
+                    ?: normalized
+                account = selected
+                onAddCustomAccount(selected)
+                showAddAccountDialog = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun AddCustomAccountDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    val colors = CalicoTheme.colors
+    var accountInput by remember { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = {
+            Text(
+                text = "新增账户",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = accountInput,
+                    onValueChange = {
+                        accountInput = it
+                        validationError = null
+                    },
+                    label = { Text("账户名称") },
+                    placeholder = { Text("例如 招行信用卡 / 八达通") },
+                    singleLine = true,
+                    isError = validationError != null,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = calicoFieldColors(),
+                )
+                validationError?.let { msg ->
+                    Text(text = msg, fontSize = 11.sp, color = colors.alert)
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val normalized = ManualAccountOptions.normalize(accountInput)
+                    if (normalized == null) {
+                        validationError = "请输入有效的账户名称"
+                    } else {
+                        onConfirm(normalized)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = colors.primary,
+                    contentColor = Color.White,
+                ),
+                shape = CircleShape,
+            ) {
+                Text("添加")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = colors.textSecondary)
+            }
+        },
+    )
 }
 
 @Composable
 private fun CategoryChipRow(
+    categories: List<TransactionCategory>,
     selected: TransactionCategory,
     onSelect: (TransactionCategory) -> Unit,
 ) {
     val colors = CalicoTheme.colors
+    val scrollState = rememberScrollState()
+    LaunchedEffect(categories) {
+        scrollState.scrollTo(0)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+            .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        TransactionCategory.entries.forEach { cat ->
+        categories.forEach { cat ->
             val active = cat == selected
             Box(
                 modifier = Modifier

@@ -1,5 +1,6 @@
 package com.calicoledger.app.ui.ledger
 
+import com.calicoledger.app.data.ManualAccountOptions
 import com.calicoledger.app.data.PendingCapturePreview
 import com.calicoledger.core.model.CurrencyCode
 import com.calicoledger.core.model.CurrencyConverter
@@ -21,6 +22,73 @@ enum class LedgerFilter(val labelZh: String) {
     SHOPPING("购物"),
     DAILY("日用"),
     ENTERTAINMENT("娱乐"),
+}
+
+/**
+ * Pure state holder for direction-aware category selection in manual entry and edit sheets.
+ * Guarantees the selected category always matches [isExpense] while remembering the last
+ * chosen expense/income category during the sheet session.
+ */
+data class DirectionCategorySelection(
+    val isExpense: Boolean,
+    val selectedCategory: TransactionCategory,
+    val lastExpenseCategory: TransactionCategory,
+    val lastIncomeCategory: TransactionCategory,
+) {
+    val availableCategories: List<TransactionCategory>
+        get() = TransactionCategory.categoriesFor(isExpense)
+
+    fun switchDirection(newIsExpense: Boolean): DirectionCategorySelection {
+        if (newIsExpense == isExpense) return this
+        val restored = if (newIsExpense) lastExpenseCategory else lastIncomeCategory
+        val resolved = TransactionCategory.resolveForDirection(restored, isExpense = newIsExpense)
+        return copy(
+            isExpense = newIsExpense,
+            selectedCategory = resolved,
+            lastExpenseCategory = if (newIsExpense) resolved else lastExpenseCategory,
+            lastIncomeCategory = if (!newIsExpense) resolved else lastIncomeCategory,
+        )
+    }
+
+    fun selectCategory(category: TransactionCategory): DirectionCategorySelection {
+        val resolved = TransactionCategory.resolveForDirection(category, isExpense = isExpense)
+        return copy(
+            selectedCategory = resolved,
+            lastExpenseCategory = if (isExpense) resolved else lastExpenseCategory,
+            lastIncomeCategory = if (!isExpense) resolved else lastIncomeCategory,
+        )
+    }
+
+    companion object {
+        fun initial(
+            isExpense: Boolean = true,
+            initialCategory: TransactionCategory = TransactionCategory.defaultFor(isExpense),
+        ): DirectionCategorySelection {
+            val resolved = TransactionCategory.resolveForDirection(initialCategory, isExpense = isExpense)
+            return DirectionCategorySelection(
+                isExpense = isExpense,
+                selectedCategory = resolved,
+                lastExpenseCategory = if (isExpense) resolved else TransactionCategory.defaultFor(isExpense = true),
+                lastIncomeCategory = if (!isExpense) resolved else TransactionCategory.defaultFor(isExpense = false),
+            )
+        }
+
+        fun fromExisting(
+            isExpense: Boolean,
+            existingCategory: TransactionCategory,
+        ): DirectionCategorySelection {
+            val normalized = TransactionCategory.normalizeExistingForDirection(
+                current = existingCategory,
+                isExpense = isExpense,
+            )
+            return DirectionCategorySelection(
+                isExpense = isExpense,
+                selectedCategory = normalized,
+                lastExpenseCategory = if (isExpense) normalized else TransactionCategory.defaultFor(isExpense = true),
+                lastIncomeCategory = if (!isExpense) normalized else TransactionCategory.defaultFor(isExpense = false),
+            )
+        }
+    }
 }
 
 data class LedgerUiState(
@@ -46,6 +114,7 @@ data class LedgerUiState(
     val activePendingPreview: PendingCapturePreview? = null,
     val selectedDetailTransaction: Transaction? = null,
     val showManualAddSheet: Boolean = false,
+    val availableAccounts: List<String> = ManualAccountOptions.DEFAULT_ACCOUNTS,
     val currencyConverter: CurrencyConverter = CurrencyConverter(emptyList()),
     val whisperIndex: Int = 0,
     val isSimulating: Boolean = false,
