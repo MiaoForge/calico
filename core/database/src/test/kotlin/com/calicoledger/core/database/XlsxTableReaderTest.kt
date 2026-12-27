@@ -140,6 +140,85 @@ class XlsxTableReaderTest {
         )
     }
 
+    @Test
+    fun distinguishesXlsxFromPlainZipDocxAndEncryptedZip() {
+        val plainBillZip = buildZip(
+            mapOf("alipay_record_20261226.csv" to "交易时间,交易对方,金额".toByteArray(Charsets.UTF_8)),
+        )
+        assertTrue(XlsxTableReader.isZipArchive(plainBillZip))
+        assertFalse(XlsxTableReader.isXlsxZip(plainBillZip))
+
+        val docxBytes = buildZip(
+            mapOf(
+                "[Content_Types].xml" to "<Types/>".toByteArray(Charsets.UTF_8),
+                "word/document.xml" to "<w:document/>".toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertTrue(XlsxTableReader.isZipArchive(docxBytes))
+        assertFalse(XlsxTableReader.isXlsxZip(docxBytes))
+
+        val encryptedZip = plainBillZip.copyOf()
+        encryptedZip[6] = (encryptedZip[6].toInt() or 0x01).toByte()
+        assertTrue(XlsxTableReader.isZipArchive(encryptedZip))
+        assertFalse(XlsxTableReader.isXlsxZip(encryptedZip))
+    }
+
+    @Test
+    fun parsesNamespacePrefixedWorksheetXml() {
+        val sharedStringsXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <x:sst xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <x:si><x:t>交易时间</x:t></x:si>
+              <x:si><x:t>交易对方</x:t></x:si>
+              <x:si><x:t>金额（元）</x:t></x:si>
+            </x:sst>
+        """.trimIndent()
+        val sheetXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <x:sheetData>
+                <x:row r="1">
+                  <x:c r="A1" t="s"><x:v>0</x:v></x:c>
+                  <x:c r="B1" t="s"><x:v>1</x:v></x:c>
+                  <x:c r="C1" t="s"><x:v>2</x:v></x:c>
+                </x:row>
+              </x:sheetData>
+            </x:worksheet>
+        """.trimIndent()
+
+        val xlsxBytes = buildZip(
+            mapOf(
+                "[Content_Types].xml" to "<Types/>".toByteArray(Charsets.UTF_8),
+                "xl/workbook.xml" to "<workbook/>".toByteArray(Charsets.UTF_8),
+                "xl/sharedStrings.xml" to sharedStringsXml.toByteArray(Charsets.UTF_8),
+                "xl/worksheets/sheet1.xml" to sheetXml.toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertTrue(XlsxTableReader.isXlsxZip(xlsxBytes))
+        val rows = XlsxTableReader.readFirstSheetRows(xlsxBytes)
+        assertEquals(listOf(listOf("交易时间", "交易对方", "金额（元）")), rows)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsXlsxWithOversizedCompressedNonWorksheetEntry() {
+        val sheetXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+              <sheetData/>
+            </worksheet>
+        """.trimIndent()
+        val bombXlsx = buildZip(
+            linkedMapOf(
+                "[Content_Types].xml" to "<Types/>".toByteArray(Charsets.UTF_8),
+                "xl/workbook.xml" to "<workbook/>".toByteArray(Charsets.UTF_8),
+                "xl/media/huge.bin" to ByteArray(26 * 1024 * 1024),
+                "xl/worksheets/sheet1.xml" to sheetXml.toByteArray(Charsets.UTF_8),
+            ),
+        )
+        assertTrue(XlsxTableReader.isXlsxZip(bombXlsx))
+        XlsxTableReader.readFirstSheetRows(bombXlsx)
+    }
+
     private fun buildZip(entries: Map<String, ByteArray>): ByteArray {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->

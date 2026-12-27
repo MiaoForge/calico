@@ -7,6 +7,7 @@ import com.calicoledger.core.model.MoneyAmount
 import com.calicoledger.core.model.Transaction
 import com.calicoledger.core.model.TransactionCategory
 import java.security.MessageDigest
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -43,15 +44,20 @@ class ExternalBillCsvParser(
                 errors = listOf(
                     CsvRowError(
                         rowNumber = 1,
-                        message = "Unrecognized WeChat Pay or Alipay bill header",
+                        message = UNRECOGNIZED_HEADER_ERROR_ZH,
                     ),
                 ),
             )
 
         val (headerRowIndex, billType) = headerMatch
-        val headerIndexByName = rows[headerRowIndex]
-            .mapIndexed { index, raw -> raw.trim() to index }
-            .toMap()
+        val headerIndexByName = buildMap {
+            rows[headerRowIndex].forEachIndexed { index, raw ->
+                val normalized = normalizeHeader(raw)
+                if (normalized.isNotEmpty() && normalized !in this) {
+                    put(normalized, index)
+                }
+            }
+        }
 
         val transactions = mutableListOf<Transaction>()
         val errors = mutableListOf<CsvRowError>()
@@ -60,7 +66,7 @@ class ExternalBillCsvParser(
         for (i in (headerRowIndex + 1) until rows.size) {
             val row = rows[i]
             val rowNumber = i + 1
-            val outcome = parseBillRow(billType, row, headerIndexByName)
+            val outcome = parseBillRow(billType, row, headerIndexByName, rowNumber)
             when (outcome) {
                 is RowOutcome.Parsed -> transactions.add(outcome.transaction)
                 RowOutcome.Skipped -> skippedRows++
@@ -81,15 +87,23 @@ class ExternalBillCsvParser(
 
     private fun findHeaderRow(rows: List<List<String>>): Pair<Int, ExternalBillType>? {
         rows.forEachIndexed { index, row ->
-            val headers = row.map { it.trim() }.toSet()
-            val isWeChat = "交易时间" in headers && "交易对方" in headers && "金额(元)" in headers
-            if (isWeChat) return index to ExternalBillType.WECHAT_PAY
+            val headers = row.map(::normalizeHeader).filter { it.isNotEmpty() }.toSet()
+            if (headers.isEmpty()) return@forEachIndexed
 
-            val isAlipay = "交易时间" in headers &&
-                "交易对方" in headers &&
-                "金额" in headers &&
-                ("商品说明" in headers || "交易分类" in headers || "收/付款方式" in headers || "交易状态" in headers)
-            if (isAlipay) return index to ExternalBillType.ALIPAY
+            val hasTime = TIME_HEADERS.any { it in headers }
+            val hasCounterparty = "交易对方" in headers
+            val hasAmount = AMOUNT_HEADERS.any { it in headers }
+            if (!hasTime || !hasCounterparty || !hasAmount) return@forEachIndexed
+
+            val wechatScore = WECHAT_MARKER_HEADERS.count { it in headers }
+            val alipayScore = ALIPAY_MARKER_HEADERS.count { it in headers }
+
+            when {
+                alipayScore > wechatScore -> return index to ExternalBillType.ALIPAY
+                wechatScore > 0 -> return index to ExternalBillType.WECHAT_PAY
+                "交易时间" in headers && "金额(元)" in headers -> return index to ExternalBillType.WECHAT_PAY
+                "收/支" in headers -> return index to ExternalBillType.ALIPAY
+            }
         }
         return null
     }
@@ -98,11 +112,12 @@ class ExternalBillCsvParser(
         billType: ExternalBillType,
         row: List<String>,
         headerIndexByName: Map<String, Int>,
+        rowNumber: Int,
     ): RowOutcome {
         fun cell(vararg candidates: String): String {
             for (name in candidates) {
                 val idx = headerIndexByName[name] ?: continue
-                val value = row.getOrNull(idx)?.trim().orEmpty()
+                val value = normalizeCellValue(row.getOrNull(idx).orEmpty())
                 if (value.isNotEmpty() && value != "/") return value
             }
             return ""
@@ -120,22 +135,24 @@ class ExternalBillCsvParser(
             return RowOutcome.Skipped
         }
 
-        val timeRaw = cell("交易时间")
+        val timeRaw = cell("交易时间", "付款时间", "交易创建时间")
         val timestampMs = parseTimestampMs(timeRaw)
-            ?: return RowOutcome.Error("Invalid timestamp: '$timeRaw'")
+            ?: return RowOutcome.Error("第 ${rowNumber} 行交易时间格式无效")
 
-        val amountRaw = cell("金额(元)", "金额")
+        val amountRaw = cell("金额(元)", "金额", "金额(人民币)")
         val originalMoney = parseAmount(amountRaw)
-            ?: return RowOutcome.Error("Invalid amount: '$amountRaw'")
+            ?: return RowOutcome.Error("第 ${rowNumber} 行金额格式无效")
         if (originalMoney.minorUnits <= 0L) {
             return RowOutcome.Skipped
         }
 
         val snapshot = currencyConverter.convert(originalMoney, primaryCurrency)
-            ?: return RowOutcome.Error("Missing FX rate for ${originalMoney.currency.code} -> ${primaryCurrency.code}")
+            ?: return RowOutcome.Error(
+                "第 ${rowNumber} 行缺少 ${originalMoney.currency.code} 转 ${primaryCurrency.code} 汇率",
+            )
 
         val counterparty = cell("交易对方")
-        val itemDesc = cell("商品", "商品说明")
+        val itemDesc = cell("商品", "商品说明", "商品名称")
         val merchant = counterparty.ifEmpty { itemDesc }.ifEmpty {
             if (billType == ExternalBillType.WECHAT_PAY) "微信商户" else "支付宝商户"
         }
@@ -144,7 +161,7 @@ class ExternalBillCsvParser(
             if (billType == ExternalBillType.WECHAT_PAY) "微信支付" else "支付宝"
         }
 
-        val externalCategory = cell("交易分类", "交易类型")
+        val externalCategory = cell("交易分类", "交易类型", "类型")
         val category = inferCategory(
             isExpense = isExpense,
             externalCategory = externalCategory,
@@ -152,7 +169,9 @@ class ExternalBillCsvParser(
             itemDesc = itemDesc,
         )
 
-        val orderNo = cell("交易单号", "交易订单号", "商户单号", "商家订单号")
+        val orderNo = cell("交易单号", "交易订单号", "交易号", "商户单号", "商家订单号")
+            .trimStart('\'')
+            .trim()
         val idPrefix = if (billType == ExternalBillType.WECHAT_PAY) "wx" else "ali"
         val txId = if (orderNo.isNotEmpty()) {
             "$idPrefix-$orderNo"
@@ -188,7 +207,7 @@ class ExternalBillCsvParser(
     }
 
     private fun parseTimestampMs(raw: String): Long? {
-        val trimmed = raw.trim()
+        val trimmed = normalizeCellValue(raw).replace(Regex("\\s+"), " ")
         if (trimmed.isEmpty()) return null
         // Excel numeric serial date (days since 1899-12-30T00:00:00, e.g. WeChat Pay .xlsx exports).
         val serial = trimmed.toDoubleOrNull()
@@ -210,11 +229,25 @@ class ExternalBillCsvParser(
             }.getOrNull()
             if (parsed != null) return parsed
         }
+        for (formatter in DATE_ONLY_FORMATTERS) {
+            val parsed = runCatching {
+                LocalDate.parse(trimmed, formatter)
+                    .atStartOfDay(zoneId)
+                    .toInstant()
+                    .toEpochMilli()
+            }.getOrNull()
+            if (parsed != null) return parsed
+        }
         return null
     }
 
     private fun parseAmount(raw: String): MoneyAmount? {
-        val cleaned = raw.trim().replace(",", "").replace(" ", "")
+        val cleaned = normalizeCellValue(raw)
+            .replace(",", "")
+            .replace("，", "")
+            .replace(" ", "")
+            .replace("\t", "")
+            .removeSuffix("元")
         if (cleaned.isEmpty()) return null
 
         val prefixMatch = CURRENCY_PREFIXES.firstOrNull { (prefix, _) ->
@@ -258,13 +291,50 @@ class ExternalBillCsvParser(
     }
 
     companion object {
+        const val UNRECOGNIZED_HEADER_ERROR_ZH =
+            "无法识别账单表头，仅支持微信支付(.xlsx/.csv)、支付宝(.csv)或三花双币(.csv)"
+
+        private val TIME_HEADERS = setOf("交易时间", "付款时间", "交易创建时间")
+        private val AMOUNT_HEADERS = setOf("金额(元)", "金额", "金额(人民币)")
+        private val WECHAT_MARKER_HEADERS = setOf(
+            "支付方式",
+            "当前状态",
+            "交易单号",
+            "商户单号",
+            "交易类型",
+            "商品",
+        )
+        private val ALIPAY_MARKER_HEADERS = setOf(
+            "商品说明",
+            "商品名称",
+            "交易分类",
+            "收/付款方式",
+            "交易状态",
+            "交易订单号",
+            "交易号",
+            "商家订单号",
+            "交易创建时间",
+            "付款时间",
+            "对方账号",
+            "资金状态",
+            "类型",
+        )
+
         private val IGNORED_STATUSES = listOf("交易关闭", "已关闭", "已全额退款", "已取消", "失败")
 
         private val DATE_TIME_FORMATTERS: List<DateTimeFormatter> = listOf(
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
-            DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm:ss"),
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
-            DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm"),
+            DateTimeFormatter.ofPattern("yyyy-M-d H:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy/M/d H:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy-M-d H:mm"),
+            DateTimeFormatter.ofPattern("yyyy/M/d H:mm"),
+            DateTimeFormatter.ofPattern("yyyy-M-d'T'H:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy.M.d H:mm:ss"),
+            DateTimeFormatter.ofPattern("yyyy.M.d H:mm"),
+        )
+
+        private val DATE_ONLY_FORMATTERS: List<DateTimeFormatter> = listOf(
+            DateTimeFormatter.ofPattern("yyyy-M-d"),
+            DateTimeFormatter.ofPattern("yyyy/M/d"),
         )
 
         private val CURRENCY_PREFIXES: List<Pair<String, CurrencyCode>> = listOf(
@@ -273,6 +343,7 @@ class ExternalBillCsvParser(
             "US$" to CurrencyCode.USD,
             "USD" to CurrencyCode.USD,
             "JP¥" to CurrencyCode.JPY,
+            "JP￥" to CurrencyCode.JPY,
             "JPY" to CurrencyCode.JPY,
             "EUR" to CurrencyCode.EUR,
             "€" to CurrencyCode.EUR,
@@ -302,5 +373,34 @@ class ExternalBillCsvParser(
             TransactionCategory.INVESTMENT to listOf("投资收益", "理财收益", "股息", "分红", "利息", "基金收益", "dividend"),
             TransactionCategory.GIFT_INCOME to listOf("礼金", "红包", "压岁钱", "份子钱"),
         )
+
+        internal fun normalizeCellValue(raw: String): String {
+            if (raw.isEmpty()) return ""
+            val sb = StringBuilder(raw.length)
+            for (ch in raw) {
+                when (ch) {
+                    '\uFEFF', '\u200B', '\u200C', '\u200D', '\u2060' -> Unit
+                    '\u3000', '\u00A0' -> sb.append(' ')
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString().trim()
+        }
+
+        internal fun normalizeHeader(raw: String): String {
+            val cleaned = normalizeCellValue(raw)
+            if (cleaned.isEmpty()) return ""
+            val sb = StringBuilder(cleaned.length)
+            for (ch in cleaned) {
+                when {
+                    ch == '（' -> sb.append('(')
+                    ch == '）' -> sb.append(')')
+                    ch == '／' -> sb.append('/')
+                    ch.isWhitespace() -> Unit
+                    else -> sb.append(ch)
+                }
+            }
+            return sb.toString()
+        }
     }
 }

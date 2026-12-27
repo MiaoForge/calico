@@ -1,5 +1,6 @@
 package com.calicoledger.core.database
 
+import com.calicoledger.core.database.csv.BillFileDecoder
 import com.calicoledger.core.database.csv.ExternalBillCsvParser
 import com.calicoledger.core.database.csv.ExternalBillType
 import com.calicoledger.core.database.repository.DefaultCurrencyRates
@@ -11,6 +12,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.nio.charset.Charset
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 class ExternalBillCsvParserTest {
 
@@ -62,6 +66,35 @@ class ExternalBillCsvParserTest {
     }
 
     @Test
+    fun parsesWeChatPayBillWithFullWidthParensSpacesBomAndTrailingCommas() {
+        val wechatCsv = "\uFEFF" + """
+            微信支付账单明细,,,,,,,,
+            ----------------------微信支付账单明细列表--------------------,,,,,,,,
+            "${'\uFEFF'}交易时间 ",交易类型, 交易对方${'\u3000'},商品, 收／支 , 金额（元） ,支付方式,当前状态,交易单号,商户单号,备注,
+            2026/1/5 8:05,商户消费,瑞幸咖啡,24"杯生椰拿铁,支出,￥ 19.90,零钱,支付成功,'4200002001	,M002,/,
+        """.trimIndent()
+
+        val result = parser.parse(wechatCsv)
+        assertEquals(ExternalBillType.WECHAT_PAY, result.billType)
+        assertEquals(1, result.transactions.size)
+        assertTrue(result.errors.isEmpty())
+
+        val txn = result.transactions.single()
+        assertEquals("wx-4200002001", txn.id)
+        assertEquals(1990L, txn.originalAmountMinor)
+        assertEquals("瑞幸咖啡", txn.merchant)
+        assertEquals("24\"杯生椰拿铁", txn.note)
+        assertEquals(TransactionCategory.FOOD, txn.category)
+        assertEquals(
+            LocalDateTime.of(2026, 1, 5, 8, 5, 0)
+                .atZone(ZoneId.of("Asia/Shanghai"))
+                .toInstant()
+                .toEpochMilli(),
+            txn.timestampEpochMs,
+        )
+    }
+
+    @Test
     fun parsesAlipayBillWithForeignCurrencyAndFiltersClosedOrders() {
         val alipayCsv = """
             支付宝交易记录明细查询
@@ -92,6 +125,97 @@ class ExternalBillCsvParserTest {
         assertEquals("0.9235", hkdCoffee.fxRateSnapshot)
         assertEquals(6280L, hkdCoffee.primaryAmountMinor)
         assertEquals(CurrencyCode.CNY, hkdCoffee.primaryCurrency)
+    }
+
+    @Test
+    fun parsesClassicGb18030AlipayCsvWithPaddedHeadersFullWidthAmountAndCreateTime() {
+        val classicAlipayCsv = """
+            支付宝交易记录明细查询
+            账号:[anonymized]
+            起始日期:[2026-12-01 00:00:00]    终止日期:[2026-12-31 23:59:59]
+            ---------------------------------交易记录明细列表------------------------------------
+            交易号                  ,商家订单号               ,交易创建时间              ,付款时间                ,最近修改时间              ,交易来源地     ,类型              ,交易对方            ,商品名称                ,金额（元）   ,收/支     ,交易状态    ,服务费（元）   ,成功退款（元）  ,备注                  ,资金状态     ,
+            2026122000001001	    ,M2026122001	         ,2026-12-20 11:20:00     ,2026-12-20 11:20:05   ,2026-12-20 11:20:05     ,支付宝网站    ,即时到账交易      ,美团外卖            ,午餐套餐                ,36.50       ,支出      ,交易成功    ,0.00         ,0.00          ,工作日午餐            ,已支出       ,
+            2026122000001002	    ,M2026122002	         ,2026-12-20 14:00:00     ,                      ,2026-12-20 14:00:00     ,手机客户端    ,即时到账交易      ,示例公司            ,兼职报酬                ,500.00      ,收入      ,交易成功    ,0.00         ,0.00          ,                      ,已收入       ,
+            2026122000001003	    ,M2026122003	         ,2026-12-20 16:00:00     ,2026-12-20 16:00:01   ,2026-12-20 16:00:01     ,手机客户端    ,即时到账交易      ,余额宝              ,余额宝转入              ,1000.00     ,          ,交易成功    ,0.00         ,0.00          ,                      ,资金转移     ,
+            2026122000001004	    ,M2026122004	         ,2026-12-20 18:00:00     ,                      ,2026-12-20 18:05:00     ,手机客户端    ,担保交易          ,示例商户            ,取消订单                ,88.00       ,支出      ,交易关闭    ,0.00         ,0.00          ,                      ,已关闭       ,
+            ------------------------------------------------------------------------------------
+            共4笔记录
+            已收入:1笔 500.00元
+            已支出:1笔 36.50元
+        """.trimIndent()
+
+        val gb18030Bytes = classicAlipayCsv.toByteArray(Charset.forName("GB18030"))
+        val decoded = BillFileDecoder.decodeTextAuto(gb18030Bytes)
+        val result = parser.parse(decoded)
+
+        assertEquals(ExternalBillType.ALIPAY, result.billType)
+        assertEquals(2, result.transactions.size)
+        assertTrue(result.errors.isEmpty())
+
+        val lunch = result.transactions[0]
+        assertEquals("ali-2026122000001001", lunch.id)
+        assertEquals(3650L, lunch.originalAmountMinor)
+        assertEquals("美团外卖", lunch.merchant)
+        assertEquals("支付宝", lunch.account)
+        assertEquals(TransactionCategory.FOOD, lunch.category)
+        assertEquals("午餐套餐，工作日午餐", lunch.note)
+        assertTrue(lunch.isExpense)
+        // Uses 付款时间 when present.
+        assertEquals(
+            LocalDateTime.of(2026, 12, 20, 11, 20, 5)
+                .atZone(ZoneId.of("Asia/Shanghai"))
+                .toInstant()
+                .toEpochMilli(),
+            lunch.timestampEpochMs,
+        )
+
+        val income = result.transactions[1]
+        assertEquals("ali-2026122000001002", income.id)
+        assertEquals(50000L, income.originalAmountMinor)
+        assertFalse(income.isExpense)
+        assertEquals(TransactionCategory.SIDE_HUSTLE, income.category)
+        // Falls back to 交易创建时间 when 付款时间 is blank.
+        assertEquals(
+            LocalDateTime.of(2026, 12, 20, 14, 0, 0)
+                .atZone(ZoneId.of("Asia/Shanghai"))
+                .toInstant()
+                .toEpochMilli(),
+            income.timestampEpochMs,
+        )
+    }
+
+    @Test
+    fun parsesModernAlipayWithFullWidthAmountHeaderAndInvisibleChars() {
+        val modernAlipayVariant = """
+            ${'\u200B'}交易时间 ,交易分类,交易对方,对方账号,商品说明,收/支,金额（元）,收/付款方式,交易状态,交易订单号,商家订单号,备注,
+            2026-12-26 09:00:00,交通出行,深圳地铁,***,地铁乘车,支出,5.00,花呗,交易成功,202612260001	,S100,,
+        """.trimIndent()
+
+        val result = parser.parse(modernAlipayVariant)
+        assertEquals(ExternalBillType.ALIPAY, result.billType)
+        assertEquals(1, result.transactions.size)
+        assertTrue(result.errors.isEmpty())
+        assertEquals("ali-202612260001", result.transactions.single().id)
+        assertEquals(TransactionCategory.TRANSPORT, result.transactions.single().category)
+    }
+
+    @Test
+    fun unrecognizedHeaderReturnsActionableChineseMessageInsteadOfEnglish() {
+        val unknownCsv = """
+            Date,Description,Amount
+            2026-12-26,Coffee,30.00
+        """.trimIndent()
+
+        val result = parser.parse(unknownCsv)
+        assertEquals(ExternalBillType.UNKNOWN, result.billType)
+        assertTrue(result.transactions.isEmpty())
+        assertEquals(1, result.errors.size)
+        val message = result.errors.single().message
+        assertFalse(message.contains("Unrecognized WeChat Pay or Alipay bill header"))
+        assertTrue(message.contains("微信支付"))
+        assertTrue(message.contains("支付宝"))
+        assertTrue(message.contains("三花"))
     }
 
     @Test
