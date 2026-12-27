@@ -42,6 +42,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -119,7 +120,10 @@ fun AutoCaptureConfirmSheet(
     val txn = preview.transaction
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var merchantText by remember(txn.id) { mutableStateOf(txn.merchant) }
-    var selectedCategory by remember(txn.id) { mutableStateOf(txn.category) }
+    var selectedCategory by remember(txn.id) {
+        mutableStateOf(TransactionCategory.resolveForDirection(txn.category, txn.isExpense))
+    }
+    val availableCategories = remember(txn.isExpense) { TransactionCategory.categoriesFor(txn.isExpense) }
     var noteText by remember(txn.id) { mutableStateOf(txn.note.orEmpty()) }
     var showSanitized by remember(txn.id) { mutableStateOf(false) }
     val isGenericMerchant = remember(txn.merchant) { DeduplicationEngine.isGenericMerchant(txn.merchant) }
@@ -236,6 +240,7 @@ fun AutoCaptureConfirmSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("分类", fontSize = 11.sp, color = colors.textMuted)
                     CategoryChipRow(
+                        categories = availableCategories,
                         selected = selectedCategory,
                         onSelect = { selectedCategory = it },
                     )
@@ -343,13 +348,21 @@ fun TransactionDetailSheet(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var isExpense by remember(transaction.id) { mutableStateOf(transaction.isExpense) }
+    var categorySelection by remember(transaction.id) {
+        mutableStateOf(
+            DirectionCategorySelection.initial(
+                isExpense = transaction.isExpense,
+                initialCategory = transaction.category,
+            ),
+        )
+    }
+    val isExpense = categorySelection.isExpense
+    val selectedCategory = categorySelection.selectedCategory
     var selectedCurrency by remember(transaction.id) { mutableStateOf(transaction.originalCurrency) }
     var amountText by remember(transaction.id) {
         mutableStateOf(transaction.originalAmount.toBigDecimal().toPlainString())
     }
     var merchantText by remember(transaction.id) { mutableStateOf(transaction.merchant) }
-    var selectedCategory by remember(transaction.id) { mutableStateOf(transaction.category) }
     var noteText by remember(transaction.id) { mutableStateOf(transaction.note.orEmpty()) }
     var timestampMs by remember(transaction.id) { mutableLongStateOf(transaction.timestampEpochMs) }
 
@@ -452,7 +465,9 @@ fun TransactionDetailSheet(
                             .weight(1f)
                             .clip(RoundedCornerShape(11.dp))
                             .background(if (active) colors.surface else Color.Transparent)
-                            .clickable { isExpense = expenseFlag }
+                            .clickable {
+                                categorySelection = categorySelection.switchDirection(expenseFlag)
+                            }
                             .padding(vertical = 7.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -590,8 +605,9 @@ fun TransactionDetailSheet(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("修改分类", fontSize = 11.sp, color = colors.textMuted)
                     CategoryChipRow(
+                        categories = categorySelection.availableCategories,
                         selected = selectedCategory,
-                        onSelect = { selectedCategory = it },
+                        onSelect = { categorySelection = categorySelection.selectCategory(it) },
                     )
                 }
                 OutlinedTextField(
@@ -672,12 +688,13 @@ fun ManualAddTransactionSheet(
     val colors = CalicoTheme.colors
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var isExpense by remember { mutableStateOf(true) }
+    var categorySelection by remember { mutableStateOf(DirectionCategorySelection.initial(isExpense = true)) }
+    val isExpense = categorySelection.isExpense
+    val category = categorySelection.selectedCategory
     var currency by remember { mutableStateOf(primaryCurrency) }
     var amountText by remember { mutableStateOf("") }
     var merchant by remember { mutableStateOf("") }
     var account by remember { mutableStateOf("微信零钱") }
-    var category by remember { mutableStateOf(TransactionCategory.FOOD) }
     var note by remember { mutableStateOf("") }
     var selectedTimestampMs by remember { mutableStateOf<Long?>(null) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -734,8 +751,7 @@ fun ManualAddTransactionSheet(
                             .clip(RoundedCornerShape(11.dp))
                             .background(if (active) colors.surface else Color.Transparent)
                             .clickable {
-                                isExpense = expenseFlag
-                                if (!expenseFlag) category = TransactionCategory.INCOME
+                                categorySelection = categorySelection.switchDirection(expenseFlag)
                             }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
@@ -888,7 +904,11 @@ fun ManualAddTransactionSheet(
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("分类", fontSize = 11.sp, color = colors.textSecondary)
-                CategoryChipRow(selected = category, onSelect = { category = it })
+                CategoryChipRow(
+                    categories = categorySelection.availableCategories,
+                    selected = category,
+                    onSelect = { categorySelection = categorySelection.selectCategory(it) },
+                )
             }
 
             OutlinedTextField(
@@ -938,17 +958,22 @@ fun ManualAddTransactionSheet(
 
 @Composable
 private fun CategoryChipRow(
+    categories: List<TransactionCategory>,
     selected: TransactionCategory,
     onSelect: (TransactionCategory) -> Unit,
 ) {
     val colors = CalicoTheme.colors
+    val scrollState = rememberScrollState()
+    LaunchedEffect(categories) {
+        scrollState.scrollTo(0)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+            .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        TransactionCategory.entries.forEach { cat ->
+        categories.forEach { cat ->
             val active = cat == selected
             Box(
                 modifier = Modifier

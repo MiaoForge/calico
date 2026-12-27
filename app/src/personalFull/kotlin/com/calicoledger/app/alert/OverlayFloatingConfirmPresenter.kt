@@ -637,7 +637,7 @@ class OverlayFloatingConfirmPresenter @Inject constructor(
         val chipBgColor = Color.parseColor(if (isDark) "#2E251F" else "#F3ECE4")
         val incomeColor = Color.parseColor("#10B981")
 
-        var selectedCategory = txn.category
+        var selectedCategory = TransactionCategory.resolveForDirection(txn.category, txn.isExpense)
 
         val outer = FrameLayout(context).apply {
             setPadding(dp(16), 0, dp(16), 0)
@@ -852,15 +852,23 @@ class OverlayFloatingConfirmPresenter @Inject constructor(
         }
 
         // Quick category chips
-        val baseCategories = listOf(
-            TransactionCategory.FOOD,
-            TransactionCategory.TRANSPORT,
-            TransactionCategory.SHOPPING,
-            TransactionCategory.DAILY,
-            TransactionCategory.ENTERTAINMENT,
-            TransactionCategory.OTHER,
-        )
-        val categories = if (txn.category in baseCategories) baseCategories else listOf(txn.category) + baseCategories
+        val baseCategories = if (txn.isExpense) {
+            listOf(
+                TransactionCategory.FOOD,
+                TransactionCategory.TRANSPORT,
+                TransactionCategory.SHOPPING,
+                TransactionCategory.DAILY,
+                TransactionCategory.ENTERTAINMENT,
+                TransactionCategory.OTHER,
+            )
+        } else {
+            TransactionCategory.incomeCategories
+        }
+        val categories = if (selectedCategory in baseCategories) {
+            baseCategories
+        } else {
+            listOf(selectedCategory) + baseCategories
+        }
         val chipScroll = HorizontalScrollView(context).apply {
             isHorizontalScrollBarEnabled = false
         }

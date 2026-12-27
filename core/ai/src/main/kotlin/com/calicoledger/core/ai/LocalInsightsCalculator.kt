@@ -226,6 +226,28 @@ class LocalInsightsCalculator {
         // 4. Category inquiry
         val askedCategory = matchCategory(normalized)
         if (askedCategory != null) {
+            if (askedCategory.isIncomeCategory) {
+                val matched = incomes.filter { txn ->
+                    txn.category == askedCategory ||
+                        (askedCategory == TransactionCategory.OTHER_INCOME && txn.category == TransactionCategory.INCOME)
+                }
+                val totalIncome = incomes.fold(0L) { acc, txn ->
+                    Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))
+                }
+                val categorySum = matched.fold(0L) { acc, txn ->
+                    Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))
+                }
+                val percent = if (totalIncome > 0L) {
+                    BigDecimal.valueOf(categorySum)
+                        .multiply(ONE_HUNDRED)
+                        .divide(BigDecimal.valueOf(totalIncome), 1, RoundingMode.HALF_UP)
+                        .toPlainString()
+                } else {
+                    "0.0"
+                }
+                return "${askedCategory.displayNameZh}共收入 ${matched.size} 笔，" +
+                    "合计 ${MoneyAmount(categorySum, primaryCurrency).toDisplayString()}（占总收入 $percent%）。"
+            }
             val matched = expenses.filter { it.category == askedCategory }
             val totalExpense = expenses.fold(0L) { acc, txn ->
                 Math.addExact(acc, primaryMinorOf(txn, primaryCurrency, converter))

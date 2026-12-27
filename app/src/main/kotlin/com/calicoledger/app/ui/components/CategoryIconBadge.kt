@@ -5,16 +5,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DirectionsSubway
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocalGroceryStore
 import androidx.compose.material.icons.rounded.LocalHospital
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.Payments
 import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ShoppingBag
+import androidx.compose.material.icons.rounded.VolunteerActivism
+import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -43,6 +50,13 @@ fun categoryVisualStyle(category: TransactionCategory): CategoryVisualStyle = wh
     TransactionCategory.EDUCATION -> CategoryVisualStyle(Icons.Rounded.School, Color(0xFF6366F1))
     TransactionCategory.INCOME -> CategoryVisualStyle(Icons.Rounded.Savings, Color(0xFF059669))
     TransactionCategory.OTHER -> CategoryVisualStyle(Icons.Rounded.Category, Color(0xFF8C7A6C))
+    TransactionCategory.SALARY -> CategoryVisualStyle(Icons.Rounded.AccountBalanceWallet, Color(0xFF059669))
+    TransactionCategory.BONUS -> CategoryVisualStyle(Icons.Rounded.EmojiEvents, Color(0xFFD97706))
+    TransactionCategory.ALLOWANCE -> CategoryVisualStyle(Icons.Rounded.VolunteerActivism, Color(0xFF0D9488))
+    TransactionCategory.SIDE_HUSTLE -> CategoryVisualStyle(Icons.Rounded.Work, Color(0xFF2563EB))
+    TransactionCategory.INVESTMENT -> CategoryVisualStyle(Icons.AutoMirrored.Rounded.TrendingUp, Color(0xFF16A34A))
+    TransactionCategory.GIFT_INCOME -> CategoryVisualStyle(Icons.Rounded.CardGiftcard, Color(0xFFE11D48))
+    TransactionCategory.OTHER_INCOME -> CategoryVisualStyle(Icons.Rounded.Payments, Color(0xFF047857))
 }
 
 @Composable

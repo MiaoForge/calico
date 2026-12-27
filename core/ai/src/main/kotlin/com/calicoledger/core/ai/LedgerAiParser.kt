@@ -95,10 +95,10 @@ class LedgerAiParser(
         val money = MoneyAmount.parse(rawAmountText, currency) ?: return null
         if (money.minorUnits <= 0L) return null
 
-        val category = resolveCategory(payload.category)
+        val isExpense = payload.isExpense ?: true
+        val category = resolveCategory(payload.category, isExpense = isExpense)
         val account = payload.account?.trim().takeUnless { it.isNullOrEmpty() } ?: "未知账户"
         val confidence = (payload.confidence ?: DEFAULT_CONFIDENCE).coerceIn(0f, 1f)
-        val isExpense = payload.isExpense ?: true
 
         return ParsedExpense(
             merchant = merchant,
@@ -112,12 +112,18 @@ class LedgerAiParser(
         )
     }
 
-    private fun resolveCategory(rawCategory: String?): TransactionCategory {
+    private fun resolveCategory(rawCategory: String?, isExpense: Boolean): TransactionCategory {
+        val fallback = if (isExpense) TransactionCategory.OTHER else TransactionCategory.OTHER_INCOME
         val trimmed = rawCategory?.trim().orEmpty()
-        if (trimmed.isEmpty()) return TransactionCategory.OTHER
-        return TransactionCategory.entries.firstOrNull {
+        if (trimmed.isEmpty()) return fallback
+        val matched = TransactionCategory.entries.firstOrNull {
             it.name.equals(trimmed, ignoreCase = true) || it.displayNameZh == trimmed
-        } ?: TransactionCategory.OTHER
+        } ?: return fallback
+        return when {
+            matched in TransactionCategory.categoriesFor(isExpense) -> matched
+            !isExpense && matched == TransactionCategory.INCOME -> TransactionCategory.OTHER_INCOME
+            else -> fallback
+        }
     }
 
     private fun buildUserPrompt(
@@ -135,12 +141,16 @@ class LedgerAiParser(
         private const val DEFAULT_CONFIDENCE = 0.85f
 
         private val SUPPORTED_CURRENCIES = CurrencyCode.entries.joinToString(",") { it.code }
-        private val SUPPORTED_CATEGORIES = TransactionCategory.entries.joinToString(",") { it.name }
+        private val SUPPORTED_EXPENSE_CATEGORIES =
+            TransactionCategory.expenseCategories.joinToString(",") { it.name }
+        private val SUPPORTED_INCOME_CATEGORIES =
+            TransactionCategory.incomeCategories.joinToString(",") { it.name }
 
         private val SYSTEM_PROMPT = """
             你是三花账本的消费解析器。仅从给定的已脱敏交易摘要提取结构化 JSON。
             支持币种：$SUPPORTED_CURRENCIES
-            支持分类：$SUPPORTED_CATEGORIES
+            支出分类（is_expense=true）：$SUPPORTED_EXPENSE_CATEGORIES
+            收入分类（is_expense=false）：$SUPPORTED_INCOME_CATEGORIES
             严格输出单个 JSON 对象，字段：
             {"merchant":"商户名","amount":"42.50","currency":"CNY","category":"FOOD","account":"支付账户","confidence":0.92,"is_expense":true}
             注意：amount 使用十进制字符串，禁止输出解释文字；非真实交易返回 {}。

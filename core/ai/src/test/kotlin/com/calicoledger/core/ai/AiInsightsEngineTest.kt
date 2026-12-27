@@ -234,5 +234,13 @@ class AiInsightsEngineTest {
         val aiQa = engine(enabled = true).answerQuestion("这个月港币一共花了多少？", txns, CurrencyCode.CNY, converter = converter)
         assertTrue(aiQa.usedAi)
         assertTrue(aiQa.answer.contains("HK$ 68.00"))
+
+        val withIncomeTxns = txns + listOf(
+            sampleTx("i1", primaryMinor = 300000L, merchant = "公司年终奖", category = TransactionCategory.BONUS, isExpense = false),
+            sampleTx("i2", primaryMinor = 100000L, merchant = "基金分红", category = TransactionCategory.INVESTMENT, isExpense = false),
+        )
+        val bonusAnswer = offline.answerQuestion("奖金有多少？", withIncomeTxns, CurrencyCode.CNY, converter = converter)
+        assertTrue(bonusAnswer.answer.contains("奖金共收入 1 笔"))
+        assertTrue(bonusAnswer.answer.contains("¥3,000.00"))
     }
 }

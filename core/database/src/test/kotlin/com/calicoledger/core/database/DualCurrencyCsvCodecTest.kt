@@ -111,4 +111,33 @@ class DualCurrencyCsvCodecTest {
         assertEquals(2, result.errors.size)
         assertEquals(listOf("ok-1", "ok-2"), result.transactions.map { it.id })
     }
+
+    @Test
+    fun roundTripsNewIncomeCategoriesAndLegacyIncomeWithoutDataLoss() {
+        val categories = TransactionCategory.incomeCategories + TransactionCategory.INCOME
+        val transactions = categories.mapIndexed { idx, category ->
+            Transaction(
+                id = "inc-$idx",
+                originalAmountMinor = (idx + 1) * 100_00L,
+                originalCurrency = CurrencyCode.CNY,
+                fxRateSnapshot = "1",
+                primaryAmountMinor = (idx + 1) * 100_00L,
+                primaryCurrency = CurrencyCode.CNY,
+                merchant = "收入来源-$idx",
+                category = category,
+                account = "招商银行储蓄卡 ****8842",
+                mergedSources = listOf(CaptureSource.MANUAL),
+                timestampEpochMs = 1_735_169_000_000L + idx * 60_000L,
+                note = category.displayNameZh,
+                isConfirmed = true,
+                isExpense = false,
+            )
+        }
+
+        val csv = codec.export(transactions)
+        val imported = codec.import(csv)
+        assertEquals(0, imported.skippedRows)
+        assertTrue(imported.errors.isEmpty())
+        assertEquals(transactions, imported.transactions)
+    }
 }
