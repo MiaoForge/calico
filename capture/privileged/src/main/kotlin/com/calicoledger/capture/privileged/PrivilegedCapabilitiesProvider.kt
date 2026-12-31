@@ -28,12 +28,21 @@ class PrivilegedCapabilitiesProvider @Inject constructor(
         val restrictedHint = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         return baseProvider.getChannelDescriptors().map { descriptor ->
             when (descriptor.type) {
-                CaptureChannelType.ACCESSIBILITY -> descriptor.copy(
-                    descriptionZh = "仅识别微信与支付宝支付页，不读聊天",
-                    isAvailableInFlavor = true,
-                    isPermissionGranted = isAccessibilityServiceEnabled(),
-                    requiresRestrictedSettingsHint = restrictedHint,
-                )
+                CaptureChannelType.ACCESSIBILITY -> {
+                    val accessibilityGranted = isAccessibilityServiceEnabled()
+                    val accessibilityDisconnected = accessibilityGranted && !WeChatPaymentAccessibilityService.isServiceReady()
+                    descriptor.copy(
+                        descriptionZh = if (accessibilityDisconnected) {
+                            "已授权但系统后台已断开无障碍，点击重新开关即可恢复"
+                        } else {
+                            "仅识别微信与支付宝支付页，不读聊天"
+                        },
+                        isAvailableInFlavor = true,
+                        isPermissionGranted = accessibilityGranted,
+                        requiresRestrictedSettingsHint = restrictedHint,
+                        isServiceDisconnected = accessibilityDisconnected,
+                    )
+                }
 
                 CaptureChannelType.BANK_SMS -> descriptor.copy(
                     descriptionZh = "实时识别银行动账短信，不读历史消息",

@@ -212,4 +212,59 @@ class PaymentNotificationFilterTest {
         assertEquals("CAPTURED", afterWindow.reason)
         assertNotNull(afterWindow.event)
     }
+
+    @Test
+    fun capturesAlipayTransitAutoDeductionAndEnglishWeChatNotifications() {
+        val transitAutoPay = filter.filterWithDiagnostics(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            body = "深圳通乘车码：出站自动代扣3.00元",
+            timestampEpochMs = baseTime,
+        )
+        assertEquals("CAPTURED", transitAutoPay.reason)
+        assertEquals(CaptureSource.ALIPAY_NOTIFICATION, transitAutoPay.event?.source)
+
+        val transitFare = filter.filterWithDiagnostics(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "乘车码",
+            body = "本次行程车费2.00元",
+            timestampEpochMs = baseTime + 5_000L,
+        )
+        assertEquals("CAPTURED", transitFare.reason)
+        assertEquals(CaptureSource.ALIPAY_NOTIFICATION, transitFare.event?.source)
+
+        val englishWeChat = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "WeChat Pay",
+            body = "Payment successful: Paid HK$ 13.50 to 美团",
+            timestampEpochMs = baseTime + 10_000L,
+        )
+        assertEquals("CAPTURED", englishWeChat.reason)
+        assertEquals(CaptureSource.WECHAT_NOTIFICATION, englishWeChat.event?.source)
+
+        // Failed/cancelled payment notifications with amounts must be rejected as non-transactions.
+        val failedWeChat = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "WeChat Pay",
+            body = "Payment failed: HK$ 13.50",
+            timestampEpochMs = baseTime + 15_000L,
+        )
+        assertNull(failedWeChat.event)
+        assertEquals("NON_TXN_NOISE", failedWeChat.reason)
+
+        val failedTransit = filter.filterWithDiagnostics(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            body = "乘车码代扣失败，本次车费3.00元",
+            timestampEpochMs = baseTime + 20_000L,
+        )
+        assertNull(failedTransit.event)
+        assertEquals("NON_TXN_NOISE", failedTransit.reason)
+
+        // Amount-less English completion notifications require an explicit completion marker, not just brand names.
+        assertTrue(filter.isPaymentCompletionReceiptWithoutAmount("com.eg.android.AlipayGphone", "Alipay", "Payment successful"))
+        assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.eg.android.AlipayGphone", "Alipay", "Payment cancelled"))
+        assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.tencent.mm", "WeChat Pay", "Payment cancelled"))
+        assertTrue(filter.isPaymentCompletionReceiptWithoutAmount("com.tencent.mm", "WeChat Pay", "Payment successful"))
+    }
 }

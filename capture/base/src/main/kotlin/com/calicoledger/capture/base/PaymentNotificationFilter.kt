@@ -225,26 +225,37 @@ class PaymentNotificationFilter(
 
         private val NON_TRANSACTION_REGEX = Regex(
             pattern = "验证码|动态密码|动态码|校验码|(?<![A-Za-z])OTP(?![A-Za-z])|优惠券|立减金|立即领取|抽奖|" +
-                "登录成功|异地登录|密码已修改|正在运行|正在同步|未读消息|拍了拍|语音通话|视频通话|撤回了一条消息",
+                "登录成功|异地登录|密码已修改|正在运行|正在同步|未读消息|拍了拍|语音通话|视频通话|撤回了一条消息|" +
+                "支付失败|支付失敗|付款失败|付款失敗|扣款失败|扣款失敗|扣费失败|扣費失敗|代扣失败|代扣失敗|" +
+                "交易失败|交易失敗|交易关闭|交易關閉|订单已取消|訂單已取消|支付已取消|付款已取消|" +
+                "payment\\s+(?:failed|declined|cancell?ed|unsuccessful)|" +
+                "transaction\\s+(?:failed|declined|cancell?ed|closed)|" +
+                "charge\\s+(?:failed|declined)|deduction\\s+failed|autopay\\s+failed|" +
+                "insufficient\\s+(?:funds|balance)",
             option = RegexOption.IGNORE_CASE,
         )
 
         private val TRANSACTION_VERB_REGEX = Regex(
-            pattern = "消费|支出|支付|付款|扣款|扣费|转出|转账|收款|退款|退回|到账|入账|收入|刷卡|" +
-                "spent|charged|paid|purchase|debited|credited|refunded|received",
+            pattern = "自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|車費|" +
+                "消费|支出|支付|付款|扣款|扣费|代扣|扣账|车费|乘车|转出|转账|收款|退款|退回|到账|入账|收入|刷卡|" +
+                "spent|charged|paid|payment|purchase|debited|deducted|deduction|credited|refunded|received|autopay|transaction",
             option = RegexOption.IGNORE_CASE,
         )
 
         private val WECHAT_PAYMENT_MARKER_REGEX = Regex(
-            pattern = "微信支付|支付成功|已支付|付款|收款|转账|退款|扣费|零钱|赞赏|微信红包",
+            pattern = "微信支付|微信支付憑證|支付成功|已支付|付款|收款|转账|轉賬|轉帳|退款|扣款|扣费|代扣|零钱|零錢|赞赏|微信红包|" +
+                "WeChat Pay|Payment successful|Paid successfully|WePoints",
+            option = RegexOption.IGNORE_CASE,
         )
 
         private val WECHAT_RECEIPT_MARKER_REGEX = Regex(
-            pattern = "微信支付凭证|微信支付|支付成功|付款成功|已支付",
+            pattern = "微信支付凭证|微信支付憑證|微信支付|支付成功|付款成功|已支付|WeChat Pay(?:\\s+HK)?\\s+Receipt|Payment successful|Paid successfully",
+            option = RegexOption.IGNORE_CASE,
         )
 
         private val ALIPAY_RECEIPT_MARKER_REGEX = Regex(
-            pattern = "支付助手|账单助手|付款成功|支付成功|交易成功|已支付",
+            pattern = "支付助手|账单助手|付款成功|支付成功|交易成功|已支付|扣费成功|扣款成功|代扣成功|Payment successful|Paid successfully",
+            option = RegexOption.IGNORE_CASE,
         )
 
         private val AMOUNT_REGEX = Regex(

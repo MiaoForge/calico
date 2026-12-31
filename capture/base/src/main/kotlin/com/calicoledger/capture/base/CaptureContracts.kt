@@ -18,6 +18,7 @@ data class CaptureChannelDescriptor(
     val isAvailableInFlavor: Boolean,
     val isPermissionGranted: Boolean,
     val requiresRestrictedSettingsHint: Boolean = false,
+    val isServiceDisconnected: Boolean = false,
 )
 
 interface CaptureCapabilitiesProvider {

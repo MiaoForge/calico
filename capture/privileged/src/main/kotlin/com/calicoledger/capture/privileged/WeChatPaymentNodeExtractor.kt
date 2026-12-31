@@ -51,10 +51,10 @@ class WeChatPaymentNodeExtractor(
         }
 
         val hasPaymentMarker = mergedNodes.any { text ->
-            PAYMENT_COMPLETION_MARKERS.any { marker -> text.contains(marker) }
+            PAYMENT_COMPLETION_MARKERS.any { marker -> text.contains(marker, ignoreCase = true) }
         }
         val hasCheckoutMarker = mergedNodes.any { text ->
-            CHECKOUT_CONFIRMATION_MARKERS.any { marker -> text.contains(marker) }
+            CHECKOUT_CONFIRMATION_MARKERS.any { marker -> text.contains(marker, ignoreCase = true) }
         }
         if (!hasPaymentMarker && !hasCheckoutMarker) {
             return NodeExtractionDiagnostic(
@@ -186,15 +186,22 @@ class WeChatPaymentNodeExtractor(
     }
 
     private fun extractNormalizedAmount(nodes: List<String>): String? {
-        // 1. Prefer explicit currency-annotated amount.
-        for (node in nodes) {
+        // 1. Prefer explicit currency-annotated amount on non-secondary lines.
+        for (i in nodes.indices) {
+            val node = nodes[i]
+            val prev = nodes.getOrNull(i - 1).orEmpty()
+            if (isSecondaryPriceNode(node) || isSecondaryPriceNode(prev)) continue
+            if (EXCHANGE_RATE_FORMULA_REGEX.containsMatchIn(node)) continue
             AMOUNT_WITH_CURRENCY_REGEX.find(node)?.let { match ->
                 val raw = match.value.replace("￥", "¥").trim()
                 return raw
             }
         }
         // 2. Fall back to bare decimal amount (requires decimal fraction to avoid years/tails/counts).
-        for (node in nodes) {
+        for (i in nodes.indices) {
+            val node = nodes[i]
+            val prev = nodes.getOrNull(i - 1).orEmpty()
+            if (isSecondaryPriceNode(node) || isSecondaryPriceNode(prev)) continue
             val trimmed = node.trim()
             if (BARE_DECIMAL_AMOUNT_REGEX.matches(trimmed)) {
                 val absNumber = trimmed.trimStart('+', '-', ' ')
@@ -203,6 +210,9 @@ class WeChatPaymentNodeExtractor(
         }
         return null
     }
+
+    private fun isSecondaryPriceNode(text: String): Boolean =
+        SECONDARY_AMOUNT_KEYWORDS.any { text.contains(it, ignoreCase = true) }
 
     private fun extractMerchantHint(nodes: List<String>): String? {
         // Prefer the value immediately following an explicit label node ("收款方" / "商户" / "商家").
@@ -232,17 +242,17 @@ class WeChatPaymentNodeExtractor(
 
     private fun isCandidateMerchant(text: String): Boolean {
         if (text.length < 2 || text.length > 32) return false
-        if (text in UI_NOISE_NODES) return false
+        if (UI_NOISE_NODES.any { text.equals(it, ignoreCase = true) }) return false
         if (text in MERCHANT_LABEL_NODES || text in ACCOUNT_LABEL_NODES) return false
         if (text in STANDALONE_CURRENCY_SYMBOLS) return false
-        if (PAYMENT_COMPLETION_MARKERS.any { text == it }) return false
-        if (CHECKOUT_CONFIRMATION_MARKERS.any { text == it }) return false
-        if (text.startsWith("微信支付") || text.startsWith("支付宝")) return false
+        if (PAYMENT_COMPLETION_MARKERS.any { text.equals(it, ignoreCase = true) }) return false
+        if (CHECKOUT_CONFIRMATION_MARKERS.any { text.equals(it, ignoreCase = true) }) return false
+        if (text.startsWith("微信支付") || text.startsWith("支付宝") || text.startsWith("WeChat Pay", ignoreCase = true)) return false
         if (AMOUNT_WITH_CURRENCY_REGEX.matches(text) || BARE_NUMBER_REGEX.matches(text)) return false
-        if (ACCOUNT_KEYWORDS.any { text.contains(it) }) return false
+        if (ACCOUNT_KEYWORDS.any { text.contains(it, ignoreCase = true) }) return false
         if (DATE_LIKE_REGEX.containsMatchIn(text)) return false
         if (EXCHANGE_RATE_FORMULA_REGEX.containsMatchIn(text)) return false
-        if (NOISE_SUBSTRINGS.any { text.contains(it) }) return false
+        if (NOISE_SUBSTRINGS.any { text.contains(it, ignoreCase = true) }) return false
         return true
     }
 
@@ -366,14 +376,30 @@ class WeChatPaymentNodeExtractor(
             "使用密码",
             "选择支付方式",
             "Amount",
+            "Local Price",
             "List Price",
             "Exchange Rate",
             "Details",
             "Done",
             "Close",
             "Back",
+            "View",
+            "Back to vendor",
+            "Back to Merchant",
             "WeChat Pay HK Receipt",
             "WeChat Pay Receipt",
+        )
+
+        private val SECONDARY_AMOUNT_KEYWORDS = listOf(
+            "Local Price",
+            "List Price",
+            "Original Price",
+            "Exchange Rate",
+            "原价",
+            "原價",
+            "汇率",
+            "匯率",
+            "WePoints",
         )
 
         private val NOISE_SUBSTRINGS = listOf(
@@ -395,7 +421,7 @@ class WeChatPaymentNodeExtractor(
             "验证指纹",
             "使用密码",
             "请输入",
-            "Received WePoints",
+            "WePoints",
         )
 
         private val BARE_NUMBER_REGEX = Regex("^[+-]?(?:\\d{1,3}(?:,\\d{3})*|\\d+)(?:\\.\\d{1,2})?$")

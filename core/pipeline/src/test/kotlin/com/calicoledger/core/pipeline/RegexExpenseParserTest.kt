@@ -238,6 +238,8 @@ class RegexExpenseParserTest {
             "您的账户于异地登录成功，如非本人操作请修改密码。",
             "今晚一起去吃火锅吗？大概150元一个人。",
             "您的储蓄卡当前余额12,345.67元。",
+            "WeChat Pay：Payment failed: HK$ 13.50",
+            "支付宝：乘车码代扣失败，本次车费3.00元",
             "   ",
         )
         noiseSamples.forEach { sample ->
@@ -270,5 +272,28 @@ class RegexExpenseParserTest {
         assertNotNull(dividend)
         assertFalse(dividend!!.isExpense)
         assertEquals(TransactionCategory.INVESTMENT, dividend.category)
+    }
+
+    @Test
+    fun parsesAlipayTransitAutoDeductionAndFareAsTransport() {
+        val autoDeduct = sanitizeAndParse(
+            raw = "深圳通乘车码：出站自动代扣3.00元",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(autoDeduct)
+        assertEquals(300L, autoDeduct?.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, autoDeduct?.originalCurrency)
+        assertEquals(TransactionCategory.TRANSPORT, autoDeduct?.category)
+        assertTrue(autoDeduct?.isExpense == true)
+
+        val fare = sanitizeAndParse(
+            raw = "乘车码：本次行程车费2.00元",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(fare)
+        assertEquals(200L, fare?.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, fare?.originalCurrency)
+        assertEquals(TransactionCategory.TRANSPORT, fare?.category)
+        assertTrue(fare?.isExpense == true)
     }
 }

@@ -28,6 +28,7 @@ import com.calicoledger.app.ui.components.launchSettingsIntentWithFallback
 import com.calicoledger.app.ui.onboarding.OnboardingScreen
 import com.calicoledger.app.ui.onboarding.OnboardingViewModel
 import com.calicoledger.app.ui.theme.CalicoTheme
+import com.calicoledger.capture.base.CalicoNotificationListenerService
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -101,6 +102,11 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CalicoNotificationListenerService.requestRebindIfEnabled(this)
     }
 
     override fun onNewIntent(intent: Intent) {

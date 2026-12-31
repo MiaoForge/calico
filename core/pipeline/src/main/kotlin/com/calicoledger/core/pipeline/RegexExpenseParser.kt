@@ -242,14 +242,20 @@ class RegexExpenseParser {
         private val NON_TRANSACTION_REGEX = Regex(
             pattern = "验证码|驗證碼|动态密码|動態密碼|动态码|校验码|verification\\s+code|(?<![A-Za-z])OTP(?![A-Za-z])|" +
                 "优惠券|優惠券|立减金|满减活动|立即领取|点击领取|抽奖|抽獎|" +
-                "登录成功|登入成功|异地登录|密码已修改|快递已到达|还款提醒|账单已出",
+                "登录成功|登入成功|异地登录|密码已修改|快递已到达|还款提醒|账单已出|" +
+                "支付失败|支付失敗|付款失败|付款失敗|扣款失败|扣款失敗|扣费失败|扣費失敗|代扣失败|代扣失敗|" +
+                "交易失败|交易失敗|交易关闭|交易關閉|订单已取消|訂單已取消|支付已取消|付款已取消|" +
+                "payment\\s+(?:failed|declined|cancell?ed|unsuccessful)|" +
+                "transaction\\s+(?:failed|declined|cancell?ed|closed)|" +
+                "charge\\s+(?:failed|declined)|deduction\\s+failed|autopay\\s+failed|" +
+                "insufficient\\s+(?:funds|balance)",
             option = RegexOption.IGNORE_CASE,
         )
 
         private val TRANSACTION_VERB_REGEX = Regex(
-            pattern = "自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|支取|提款|交易|存入|入賬|入帳|" +
-                "消费|支出|支付|付款|扣款|扣费|转出|转账|刷卡|收款|退款|退回|退至|到账|入账|收入|转入|工资|发薪|返现|" +
-                "spent|charged|paid|purchase|debited|credited|refunded|received|transfer|payment|autopay|transaction|withdrawal",
+            pattern = "自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|車費|支取|提款|交易|存入|入賬|入帳|" +
+                "消费|支出|支付|付款|扣款|扣费|代扣|扣账|车费|乘车|转出|转账|刷卡|收款|退款|退回|退至|到账|入账|收入|转入|工资|发薪|返现|" +
+                "spent|charged|paid|purchase|debited|deducted|deduction|credited|refunded|received|transfer|payment|autopay|transaction|withdrawal",
             option = RegexOption.IGNORE_CASE,
         )
 
@@ -264,16 +270,16 @@ class RegexExpenseParser {
         )
 
         private val VERB_PREFIX_SYMBOL_REGEX = Regex(
-            pattern = "(?:實付|实付|自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|支取|提款|交易|存入|入賬|入帳|" +
-                "消费|支出|支付|付款|扣款|扣费|退款|退回|收款|入账|到账|转账|转出|交易金额|" +
-                "spent|charged|paid|purchase(?:\\s+of)?|refunded|credited|transfer|payment|autopay|transaction|withdrawal)" +
+            pattern = "(?:實付|实付|自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|車費|支取|提款|交易|存入|入賬|入帳|" +
+                "消费|支出|支付|付款|扣款|扣费|代扣|扣账|车费|退款|退回|收款|入账|到账|转账|转出|交易金额|" +
+                "spent|charged|paid|purchase(?:\\s+of)?|deducted|deduction|refunded|credited|transfer|payment|autopay|transaction|withdrawal)" +
                 "\\s*(?:金额|金額)?[:：为是為]?\\s*$CURRENCY_SYMBOL_GROUP\\s*$NUMBER_GROUP",
             option = RegexOption.IGNORE_CASE,
         )
 
         private val VERB_PREFIX_SUFFIX_CURRENCY_REGEX = Regex(
-            pattern = "(?:實付|实付|自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|支取|提款|交易|存入|入賬|入帳|" +
-                "消费|支出|支付|付款|扣款|扣费|退款|退回|收款|入账|到账|转账|转出|交易金额)\\s*" +
+            pattern = "(?:實付|实付|自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|車費|支取|提款|交易|存入|入賬|入帳|" +
+                "消费|支出|支付|付款|扣款|扣费|代扣|扣账|车费|退款|退回|收款|入账|到账|转账|转出|交易金额)\\s*" +
                 "(?:金额|金額)?[:：为是為]?\\s*$NUMBER_GROUP\\s*$CURRENCY_SUFFIX_GROUP",
             option = RegexOption.IGNORE_CASE,
         )
@@ -289,7 +295,7 @@ class RegexExpenseParser {
         )
 
         private val VERB_PREFIX_BARE_DECIMAL_REGEX = Regex(
-            pattern = "(?:实付|消费|支出|支付|付款|扣款|扣费|退款|退回|收款|入账|到账|转账|转出|交易金额)\\s*" +
+            pattern = "(?:实付|消费|支出|支付|付款|扣款|扣费|代扣|扣账|车费|退款|退回|收款|入账|到账|转账|转出|交易金额)\\s*" +
                 "(?:金额)?[:：为是]?\\s*(\\d{1,3}(?:,\\d{3})+\\.\\d{1,2}|\\d+\\.\\d{1,2})(?![\\d.])",
         )
 
@@ -386,8 +392,8 @@ class RegexExpenseParser {
                 "太兴", "starbucks", "mcdonald", "kfc", "cafe", "coffee", "restaurant",
             ),
             TransactionCategory.TRANSPORT to listOf(
-                "滴滴", "高德", "uber", "地铁", "公交", "铁路", "12306", "高铁",
-                "火车", "机票", "航空", "国航", "东航", "南航", "国泰", "打车",
+                "滴滴", "高德", "uber", "地铁", "公交", "乘车", "车费", "深圳通", "羊城通", "岭南通",
+                "铁路", "12306", "高铁", "火车", "机票", "航空", "国航", "东航", "南航", "国泰", "打车",
                 "出租车", "顺风车", "高速", "etc", "停车", "加油", "中石化", "中石油",
                 "港铁", "mtr", "八达通", "octopus",
             ),

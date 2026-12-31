@@ -122,6 +122,12 @@ class ScreenshotBillParser(
         }
         if (hasReceiptMarker) return true
 
+        val hasCrossBorderWeChatCompletion =
+            joined.contains("Exchange Rate", ignoreCase = true) &&
+                (joined.contains("Local Price", ignoreCase = true) || joined.contains("List Price", ignoreCase = true)) &&
+                (joined.contains("WePoints", ignoreCase = true) || joined.contains("Back to vendor", ignoreCase = true))
+        if (hasCrossBorderWeChatCompletion) return true
+
         val matchedStructuralLabels = linkedSetOf<String>()
         for (line in lines) {
             val normalizedLine = line.trimEnd(':', '：', '>', '›', '〉', '»', ' ').trim()
@@ -716,7 +722,8 @@ class ScreenshotBillParser(
         }
 
         // 2. Strong channel-specific structural and wallet indicators.
-        val hasWeChatWallet = nonMerchantText.contains("零钱通") ||
+        val hasWeChatWallet = nonMerchantText.contains("WePoints", ignoreCase = true) ||
+            nonMerchantText.contains("零钱通") ||
             nonMerchantText.contains("零錢通") ||
             (nonMerchantText.contains("零钱") &&
                 (nonMerchantText.contains("商户单号") || nonMerchantText.contains("交易单号")))
@@ -1164,6 +1171,7 @@ class ScreenshotBillParser(
         )
 
         private val SECONDARY_AMOUNT_KEYWORDS = listOf(
+            "Local Price",
             "List Price",
             "Original Price",
             "Exchange Rate",
@@ -1268,6 +1276,7 @@ class ScreenshotBillParser(
             "收单机构",
             "支付优惠",
             "优惠明细",
+            "Local Price",
             "List Price",
             "Original Price",
             "Exchange Rate",
@@ -1296,6 +1305,7 @@ class ScreenshotBillParser(
         private val STATUS_BAR_TOKENS = setOf(
             "5G", "5G+", "4G", "4G+", "3G", "2G", "LTE", "HD", "HD1", "HD2", "VoLTE",
             "Wi-Fi", "WiFi", "WLAN", "NFC", "VPN",
+            "B/s", "KB/s", "MB/s", "GB/s", "K/s", "M/s",
         )
 
         private val ALIPAY_CATEGORY_VALUES = setOf(
@@ -1327,12 +1337,16 @@ class ScreenshotBillParser(
             "WeChat Pay HK Receipt",
             "WeChat Pay Receipt",
             "Amount",
+            "Local Price",
             "List Price",
             "Exchange Rate",
             "Details",
             "Done",
             "Close",
             "Back",
+            "View",
+            "Back to vendor",
+            "Back to Merchant",
             "完成",
             "返回",
             "关闭",
@@ -1403,7 +1417,7 @@ class ScreenshotBillParser(
         )
 
         private val NOISE_SUBSTRINGS = listOf(
-            "Received WePoints",
+            "WePoints",
             "订单号",
             "訂單號",
             "商户订单号",
