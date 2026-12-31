@@ -241,5 +241,11 @@ class PaymentNotificationFilterTest {
         )
         assertEquals("CAPTURED", englishWeChat.reason)
         assertEquals(CaptureSource.WECHAT_NOTIFICATION, englishWeChat.event?.source)
+
+        // Amount-less English completion notifications require an explicit completion marker, not just brand names.
+        assertTrue(filter.isPaymentCompletionReceiptWithoutAmount("com.eg.android.AlipayGphone", "Alipay", "Payment successful"))
+        assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.eg.android.AlipayGphone", "Alipay", "Payment cancelled"))
+        assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.tencent.mm", "WeChat Pay", "Payment cancelled"))
+        assertTrue(filter.isPaymentCompletionReceiptWithoutAmount("com.tencent.mm", "WeChat Pay", "Payment successful"))
     }
 }

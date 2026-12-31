@@ -243,12 +243,12 @@ class PaymentNotificationFilter(
         )
 
         private val WECHAT_RECEIPT_MARKER_REGEX = Regex(
-            pattern = "微信支付凭证|微信支付憑證|微信支付|支付成功|付款成功|已支付|WeChat Pay|Payment successful|Paid successfully",
+            pattern = "微信支付凭证|微信支付憑證|微信支付|支付成功|付款成功|已支付|WeChat Pay(?:\\s+HK)?\\s+Receipt|Payment successful|Paid successfully",
             option = RegexOption.IGNORE_CASE,
         )
 
         private val ALIPAY_RECEIPT_MARKER_REGEX = Regex(
-            pattern = "支付助手|账单助手|付款成功|支付成功|交易成功|已支付|扣费成功|扣款成功|代扣成功|Alipay|Payment successful|Paid successfully",
+            pattern = "支付助手|账单助手|付款成功|支付成功|交易成功|已支付|扣费成功|扣款成功|代扣成功|Payment successful|Paid successfully",
             option = RegexOption.IGNORE_CASE,
         )
 
