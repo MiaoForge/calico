@@ -242,6 +242,25 @@ class PaymentNotificationFilterTest {
         assertEquals("CAPTURED", englishWeChat.reason)
         assertEquals(CaptureSource.WECHAT_NOTIFICATION, englishWeChat.event?.source)
 
+        // Failed/cancelled payment notifications with amounts must be rejected as non-transactions.
+        val failedWeChat = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "WeChat Pay",
+            body = "Payment failed: HK$ 13.50",
+            timestampEpochMs = baseTime + 15_000L,
+        )
+        assertNull(failedWeChat.event)
+        assertEquals("NON_TXN_NOISE", failedWeChat.reason)
+
+        val failedTransit = filter.filterWithDiagnostics(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            body = "乘车码代扣失败，本次车费3.00元",
+            timestampEpochMs = baseTime + 20_000L,
+        )
+        assertNull(failedTransit.event)
+        assertEquals("NON_TXN_NOISE", failedTransit.reason)
+
         // Amount-less English completion notifications require an explicit completion marker, not just brand names.
         assertTrue(filter.isPaymentCompletionReceiptWithoutAmount("com.eg.android.AlipayGphone", "Alipay", "Payment successful"))
         assertFalse(filter.isPaymentCompletionReceiptWithoutAmount("com.eg.android.AlipayGphone", "Alipay", "Payment cancelled"))

@@ -238,6 +238,8 @@ class RegexExpenseParserTest {
             "您的账户于异地登录成功，如非本人操作请修改密码。",
             "今晚一起去吃火锅吗？大概150元一个人。",
             "您的储蓄卡当前余额12,345.67元。",
+            "WeChat Pay：Payment failed: HK$ 13.50",
+            "支付宝：乘车码代扣失败，本次车费3.00元",
             "   ",
         )
         noiseSamples.forEach { sample ->

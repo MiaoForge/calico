@@ -225,7 +225,13 @@ class PaymentNotificationFilter(
 
         private val NON_TRANSACTION_REGEX = Regex(
             pattern = "验证码|动态密码|动态码|校验码|(?<![A-Za-z])OTP(?![A-Za-z])|优惠券|立减金|立即领取|抽奖|" +
-                "登录成功|异地登录|密码已修改|正在运行|正在同步|未读消息|拍了拍|语音通话|视频通话|撤回了一条消息",
+                "登录成功|异地登录|密码已修改|正在运行|正在同步|未读消息|拍了拍|语音通话|视频通话|撤回了一条消息|" +
+                "支付失败|支付失敗|付款失败|付款失敗|扣款失败|扣款失敗|扣费失败|扣費失敗|代扣失败|代扣失敗|" +
+                "交易失败|交易失敗|交易关闭|交易關閉|订单已取消|訂單已取消|支付已取消|付款已取消|" +
+                "payment\\s+(?:failed|declined|cancell?ed|unsuccessful)|" +
+                "transaction\\s+(?:failed|declined|cancell?ed|closed)|" +
+                "charge\\s+(?:failed|declined)|deduction\\s+failed|autopay\\s+failed|" +
+                "insufficient\\s+(?:funds|balance)",
             option = RegexOption.IGNORE_CASE,
         )
 
