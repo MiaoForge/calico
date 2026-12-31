@@ -9,6 +9,7 @@ import com.calicoledger.app.data.AppForegroundTracker
 import com.calicoledger.app.data.CaptureIngestionManager
 import com.calicoledger.app.data.UserPreferencesRepository
 import com.calicoledger.app.work.CalicoWorkScheduler
+import com.calicoledger.capture.base.CalicoNotificationListenerService
 import com.calicoledger.capture.base.CaptureDiagRecorder
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,7 @@ class CalicoApplication : Application(), Configuration.Provider {
         registerActivityLifecycleCallbacks(appForegroundTracker)
         captureIngestionManager.start(appScope)
         autoScreenshotWatcher.start(appScope)
+        CalicoNotificationListenerService.requestRebindIfEnabled(this)
         CalicoWorkScheduler.schedulePeriodicJobs(this)
     }
 

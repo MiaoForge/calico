@@ -683,4 +683,43 @@ class ScreenshotBillParserTest {
         )
         assertNull(parser.parseOcrLines(listOf("支付成功", "完成"), baseTime))
     }
+
+    @Test
+    fun parsesWeChatPayHkCompletionScreenWithLocalPriceWePointsAndStackedNetSpeed() {
+        val lines = listOf(
+            "22:58",
+            "VPN",
+            "1.80",
+            "KB/s",
+            "5G",
+            "5",
+            "Payment successful",
+            "美团",
+            "HK$ 13.50",
+            "Local Price",
+            "¥ 11.40",
+            "Exchange Rate",
+            "1CNY=1.18420HKD",
+            "Pay to earn WePoints",
+            "You have 13750 WePoints left",
+            "View",
+            "Back to vendor",
+        )
+
+        val event = parser.parseOcrLines(lines, baseTime)
+        assertNotNull(event)
+        assertTrue("Expected WeChat channel prefix in ${event?.rawText}", event?.rawText?.startsWith("微信支付：支付成功") == true)
+        assertTrue("Expected merchant 美团 in ${event?.rawText}", event?.rawText?.contains("商户：美团") == true)
+        assertTrue("Expected HK$ 13.50 in ${event?.rawText}", event?.rawText?.contains("实付HK$ 13.50") == true)
+        assertFalse("Must not pick Local Price ¥ 11.40: ${event?.rawText}", event?.rawText?.contains("11.40") == true)
+        assertFalse("Must not pick status bar KB/s as merchant: ${event?.rawText}", event?.rawText?.contains("KB/s") == true)
+
+        // Even if OCR misreads "Payment successful", cross-border Exchange Rate + Local Price + WePoints still matches.
+        val typoTitleLines = lines.map { if (it == "Payment successful") "Payment successfu1" else it }
+        val fallbackEvent = parser.parseOcrLines(typoTitleLines, baseTime + 1_000L)
+        assertNotNull(fallbackEvent)
+        assertTrue(fallbackEvent?.rawText?.startsWith("微信支付：支付成功") == true)
+        assertTrue(fallbackEvent?.rawText?.contains("商户：美团") == true)
+        assertTrue(fallbackEvent?.rawText?.contains("实付HK$ 13.50") == true)
+    }
 }

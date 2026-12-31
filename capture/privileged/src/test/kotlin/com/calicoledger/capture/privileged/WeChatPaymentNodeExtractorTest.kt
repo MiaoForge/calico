@@ -3,6 +3,7 @@ package com.calicoledger.capture.privileged
 import com.calicoledger.core.model.CaptureSource
 import com.calicoledger.core.pipeline.RegexExpenseParser
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -183,5 +184,38 @@ class WeChatPaymentNodeExtractorTest {
 
         // After A's window expires, emits again.
         assertNotNull(extractor.extract("com.tencent.mm", pageA, baseTime + 3_001L))
+    }
+
+    @Test
+    fun extractsWeChatPayHkLowercasePaymentSuccessfulCompletionPage() {
+        val nodes = listOf(
+            "Payment successful",
+            "美团",
+            "HK$",
+            "13.50",
+            "Local Price",
+            "¥ 11.40",
+            "Exchange Rate",
+            "1CNY=1.18420HKD",
+            "Pay to earn WePoints",
+            "You have 13750 WePoints left",
+            "View",
+            "Back to vendor",
+        )
+
+        val diag = extractor.extractWithDiagnostics("com.tencent.mm", nodes, baseTime)
+        assertEquals("CAPTURED", diag.reason)
+        val event = diag.event
+        assertNotNull(event)
+        assertTrue("Expected HK$ 13.50 in ${event?.rawText}", event?.rawText?.contains("HK$ 13.50") == true)
+        assertTrue("Expected 美团 in ${event?.rawText}", event?.rawText?.contains("美团") == true)
+        assertFalse("Must not pick Local Price ¥ 11.40: ${event?.rawText}", event?.rawText?.contains("11.40") == true)
+
+        val parsed = parser.parse(event!!.rawText, event.source)
+        assertNotNull(parsed)
+        assertEquals(1350L, parsed?.originalAmountMinor)
+        assertEquals(com.calicoledger.core.model.CurrencyCode.HKD, parsed?.originalCurrency)
+        assertEquals("美团", parsed?.merchant)
+        assertTrue(parsed?.isExpense == true)
     }
 }

@@ -230,21 +230,26 @@ class PaymentNotificationFilter(
         )
 
         private val TRANSACTION_VERB_REGEX = Regex(
-            pattern = "消费|支出|支付|付款|扣款|扣费|转出|转账|收款|退款|退回|到账|入账|收入|刷卡|" +
-                "spent|charged|paid|purchase|debited|credited|refunded|received",
+            pattern = "自動轉賬|自動轉帳|轉賬|轉帳|消費|扣賬|扣帳|車費|" +
+                "消费|支出|支付|付款|扣款|扣费|代扣|扣账|车费|乘车|转出|转账|收款|退款|退回|到账|入账|收入|刷卡|" +
+                "spent|charged|paid|payment|purchase|debited|deducted|deduction|credited|refunded|received|autopay|transaction",
             option = RegexOption.IGNORE_CASE,
         )
 
         private val WECHAT_PAYMENT_MARKER_REGEX = Regex(
-            pattern = "微信支付|支付成功|已支付|付款|收款|转账|退款|扣费|零钱|赞赏|微信红包",
+            pattern = "微信支付|微信支付憑證|支付成功|已支付|付款|收款|转账|轉賬|轉帳|退款|扣款|扣费|代扣|零钱|零錢|赞赏|微信红包|" +
+                "WeChat Pay|Payment successful|Paid successfully|WePoints",
+            option = RegexOption.IGNORE_CASE,
         )
 
         private val WECHAT_RECEIPT_MARKER_REGEX = Regex(
-            pattern = "微信支付凭证|微信支付|支付成功|付款成功|已支付",
+            pattern = "微信支付凭证|微信支付憑證|微信支付|支付成功|付款成功|已支付|WeChat Pay|Payment successful|Paid successfully",
+            option = RegexOption.IGNORE_CASE,
         )
 
         private val ALIPAY_RECEIPT_MARKER_REGEX = Regex(
-            pattern = "支付助手|账单助手|付款成功|支付成功|交易成功|已支付",
+            pattern = "支付助手|账单助手|付款成功|支付成功|交易成功|已支付|扣费成功|扣款成功|代扣成功|Alipay|Payment successful|Paid successfully",
+            option = RegexOption.IGNORE_CASE,
         )
 
         private val AMOUNT_REGEX = Regex(

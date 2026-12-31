@@ -1,9 +1,12 @@
 package com.calicoledger.capture.base
 
 import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import androidx.core.app.NotificationManagerCompat
 import dagger.hilt.android.EntryPointAccessors
 
 class CalicoNotificationListenerService : NotificationListenerService() {
@@ -12,7 +15,19 @@ class CalicoNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        listenerConnected = true
         recordDiag("notif listener connected", lookupEntryPoint())
+    }
+
+    override fun onListenerDisconnected() {
+        listenerConnected = false
+        recordDiag("notif listener disconnected", lookupEntryPoint())
+        super.onListenerDisconnected()
+    }
+
+    override fun onDestroy() {
+        listenerConnected = false
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -111,7 +126,47 @@ class CalicoNotificationListenerService : NotificationListenerService() {
         }
     }
 
-    private companion object {
+    companion object {
         const val LOG_TAG = CaptureDiagRecorder.LOG_TAG
+
+        @Volatile
+        private var listenerConnected: Boolean = false
+
+        fun isListenerConnected(): Boolean = listenerConnected
+
+        /**
+         * Asks NotificationManagerService to rebind this listener when the user has
+         * granted permission in system settings, but an OEM task cleaner or low-memory
+         * kill left the service unbound.
+         */
+        fun requestRebindIfEnabled(context: Context): Boolean {
+            if (listenerConnected) return false
+            val appContext = context.applicationContext
+            val enabled = runCatching {
+                NotificationManagerCompat.getEnabledListenerPackages(appContext)
+                    .contains(appContext.packageName)
+            }.getOrDefault(false)
+            if (!enabled) return false
+
+            val component = ComponentName(appContext, CalicoNotificationListenerService::class.java)
+            val requested = runCatching {
+                requestRebind(component)
+                true
+            }.getOrDefault(false)
+
+            val recorder = runCatching {
+                EntryPointAccessors.fromApplication(
+                    appContext,
+                    CaptureEventBusEntryPoint::class.java,
+                ).captureDiagRecorder()
+            }.getOrNull()
+            val line = "notif listener requestRebind ok=$requested"
+            if (recorder != null) {
+                recorder.recordThrottled(line, dedupeWindowMs = 15_000L)
+            } else {
+                runCatching { Log.i(LOG_TAG, line) }
+            }
+            return requested
+        }
     }
 }

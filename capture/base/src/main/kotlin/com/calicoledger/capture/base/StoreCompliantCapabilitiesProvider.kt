@@ -18,15 +18,23 @@ class StoreCompliantCapabilitiesProvider @Inject constructor(
 
     override val isStoreCompliant: Boolean = true
 
-    override fun getChannelDescriptors(): List<CaptureChannelDescriptor> = listOf(
-        CaptureChannelDescriptor(
-            type = CaptureChannelType.NOTIFICATION,
-            displayNameZh = "通知监听",
-            descriptionZh = "识别微信、支付宝与银行动账通知",
-            isAvailableInFlavor = true,
-            isPermissionGranted = isNotificationListenerEnabled(),
-            requiresRestrictedSettingsHint = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU,
-        ),
+    override fun getChannelDescriptors(): List<CaptureChannelDescriptor> {
+        val notificationGranted = isNotificationListenerEnabled()
+        val notificationDisconnected = notificationGranted && !CalicoNotificationListenerService.isListenerConnected()
+        return listOf(
+            CaptureChannelDescriptor(
+                type = CaptureChannelType.NOTIFICATION,
+                displayNameZh = "通知监听",
+                descriptionZh = if (notificationDisconnected) {
+                    "已授权但系统后台已断开监听，点击重新开关通知使用权即可恢复"
+                } else {
+                    "识别微信、支付宝与银行动账通知"
+                },
+                isAvailableInFlavor = true,
+                isPermissionGranted = notificationGranted,
+                requiresRestrictedSettingsHint = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU,
+                isServiceDisconnected = notificationDisconnected,
+            ),
         CaptureChannelDescriptor(
             type = CaptureChannelType.ACCESSIBILITY,
             displayNameZh = "无障碍支付识别",
@@ -55,14 +63,15 @@ class StoreCompliantCapabilitiesProvider @Inject constructor(
             isAvailableInFlavor = true,
             isPermissionGranted = true,
         ),
-        CaptureChannelDescriptor(
-            type = CaptureChannelType.CSV_IMPORT,
-            displayNameZh = "账单 CSV 导入",
-            descriptionZh = "支持微信、支付宝及双币标准账单",
-            isAvailableInFlavor = true,
-            isPermissionGranted = true,
-        ),
-    )
+            CaptureChannelDescriptor(
+                type = CaptureChannelType.CSV_IMPORT,
+                displayNameZh = "账单 CSV 导入",
+                descriptionZh = "支持微信、支付宝及双币标准账单",
+                isAvailableInFlavor = true,
+                isPermissionGranted = true,
+            ),
+        )
+    }
 
     override fun isChannelGranted(type: CaptureChannelType): Boolean = when (type) {
         CaptureChannelType.NOTIFICATION -> isNotificationListenerEnabled()

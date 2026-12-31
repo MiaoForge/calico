@@ -1407,18 +1407,26 @@ private fun SettingsChannelPermissionRow(
                     color = colors.textPrimary,
                 )
                 val granted = descriptor.isPermissionGranted
+                val disconnected = granted && descriptor.isServiceDisconnected
+                val badgeText = when {
+                    disconnected -> "已断开 · 去重连"
+                    granted -> "已授权"
+                    else -> "去授权"
+                }
+                val badgeColor = when {
+                    disconnected -> colors.primary
+                    granted -> colors.income
+                    else -> colors.primary
+                }
                 Text(
-                    text = if (granted) "已授权" else "去授权",
+                    text = badgeText,
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = if (granted) colors.income else colors.primary,
+                    color = badgeColor,
                     modifier = Modifier
                         .clip(CircleShape)
-                        .background(
-                            if (granted) colors.income.copy(alpha = 0.12f)
-                            else colors.primary.copy(alpha = 0.12f),
-                        )
-                        .clickable(enabled = !granted, onClick = onGrantClick)
+                        .background(badgeColor.copy(alpha = 0.12f))
+                        .clickable(enabled = !granted || disconnected, onClick = onGrantClick)
                         .padding(horizontal = 6.dp, vertical = 1.5.dp),
                 )
             }

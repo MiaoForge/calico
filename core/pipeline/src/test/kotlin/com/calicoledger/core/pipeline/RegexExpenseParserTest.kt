@@ -271,4 +271,27 @@ class RegexExpenseParserTest {
         assertFalse(dividend!!.isExpense)
         assertEquals(TransactionCategory.INVESTMENT, dividend.category)
     }
+
+    @Test
+    fun parsesAlipayTransitAutoDeductionAndFareAsTransport() {
+        val autoDeduct = sanitizeAndParse(
+            raw = "深圳通乘车码：出站自动代扣3.00元",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(autoDeduct)
+        assertEquals(300L, autoDeduct?.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, autoDeduct?.originalCurrency)
+        assertEquals(TransactionCategory.TRANSPORT, autoDeduct?.category)
+        assertTrue(autoDeduct?.isExpense == true)
+
+        val fare = sanitizeAndParse(
+            raw = "乘车码：本次行程车费2.00元",
+            source = CaptureSource.ALIPAY_NOTIFICATION,
+        )
+        assertNotNull(fare)
+        assertEquals(200L, fare?.originalAmountMinor)
+        assertEquals(CurrencyCode.CNY, fare?.originalCurrency)
+        assertEquals(TransactionCategory.TRANSPORT, fare?.category)
+        assertTrue(fare?.isExpense == true)
+    }
 }

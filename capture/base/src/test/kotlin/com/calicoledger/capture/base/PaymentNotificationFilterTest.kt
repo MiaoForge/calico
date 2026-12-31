@@ -212,4 +212,34 @@ class PaymentNotificationFilterTest {
         assertEquals("CAPTURED", afterWindow.reason)
         assertNotNull(afterWindow.event)
     }
+
+    @Test
+    fun capturesAlipayTransitAutoDeductionAndEnglishWeChatNotifications() {
+        val transitAutoPay = filter.filterWithDiagnostics(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "支付宝",
+            body = "深圳通乘车码：出站自动代扣3.00元",
+            timestampEpochMs = baseTime,
+        )
+        assertEquals("CAPTURED", transitAutoPay.reason)
+        assertEquals(CaptureSource.ALIPAY_NOTIFICATION, transitAutoPay.event?.source)
+
+        val transitFare = filter.filterWithDiagnostics(
+            packageName = "com.eg.android.AlipayGphone",
+            title = "乘车码",
+            body = "本次行程车费2.00元",
+            timestampEpochMs = baseTime + 5_000L,
+        )
+        assertEquals("CAPTURED", transitFare.reason)
+        assertEquals(CaptureSource.ALIPAY_NOTIFICATION, transitFare.event?.source)
+
+        val englishWeChat = filter.filterWithDiagnostics(
+            packageName = "com.tencent.mm",
+            title = "WeChat Pay",
+            body = "Payment successful: Paid HK$ 13.50 to 美团",
+            timestampEpochMs = baseTime + 10_000L,
+        )
+        assertEquals("CAPTURED", englishWeChat.reason)
+        assertEquals(CaptureSource.WECHAT_NOTIFICATION, englishWeChat.event?.source)
+    }
 }
